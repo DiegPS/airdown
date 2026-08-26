@@ -1,0 +1,285 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/downloader/download_job.dart';
+import '../../l10n/generated/app_localizations.dart';
+import '../../state/download_cubit.dart';
+import '../../state/tools_cubit.dart';
+import '../theme.dart';
+import '../widgets/job_tile.dart';
+
+enum QueueFilter { all, active, completed, failed }
+
+class QueueView extends StatefulWidget {
+  final void Function(String filePath)? onNavigateToTools;
+
+  const QueueView({super.key, this.onNavigateToTools});
+
+  @override
+  State<QueueView> createState() => _QueueViewState();
+}
+
+class _QueueViewState extends State<QueueView> {
+  QueueFilter _filter = QueueFilter.all;
+
+  void _openFileLocation(String filePath) async {
+    final file = File(filePath);
+    final dir = file.parent.path;
+    final uri = Uri.directory(dir);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DownloadCubit, DownloadState>(
+      builder: (context, state) {
+        final downloadCubit = context.read<DownloadCubit>();
+        final l10n = AppLocalizations.of(context);
+
+        final filteredJobs = state.jobs.where((j) {
+          switch (_filter) {
+            case QueueFilter.all:
+              return true;
+            case QueueFilter.active:
+              return j.status.isActive ||
+                  j.status == DownloadStatus.queued ||
+                  j.status == DownloadStatus.paused;
+            case QueueFilter.completed:
+              return j.status == DownloadStatus.completed;
+            case QueueFilter.failed:
+              return j.status == DownloadStatus.failed;
+          }
+        }).toList();
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header & Stats
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.downloadQueue,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: AirDownTheme.of(context).textPrimary,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        l10n.queueStats(
+                          state.activeCount,
+                          state.completedCount,
+                          state.jobs.length,
+                        ),
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          color: AirDownTheme.of(context).textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (state.completedCount > 0)
+                    OutlinedButton.icon(
+                      icon: const Icon(
+                        Icons.cleaning_services_rounded,
+                        size: 15,
+                      ),
+                      label: Text(l10n.clearCompleted),
+                      onPressed: () {
+                        downloadCubit.clearCompleted();
+                      },
+                    ),
+                ],
+              ),
+
+              const SizedBox(height: 20),
+
+              // Filter Pills (Custom overflow-safe chips)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: QueueFilter.values.map((f) {
+                  final isSelected = _filter == f;
+                  int count = 0;
+                  if (f == QueueFilter.all) count = state.jobs.length;
+                  if (f == QueueFilter.active) count = state.activeCount;
+                  if (f == QueueFilter.completed) count = state.completedCount;
+                  if (f == QueueFilter.failed) {
+                    count = state.jobs
+                        .where((j) => j.status == DownloadStatus.failed)
+                        .length;
+                  }
+
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        setState(() {
+                          _filter = f;
+                        });
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 100),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? AirDownTheme.of(context).accentTeal
+                                    .withAlpha(20)
+                              : AirDownTheme.of(context).cardDark,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected
+                                ? AirDownTheme.of(context).accentTeal
+                                : Colors.transparent,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              switch (f) {
+                                QueueFilter.all => l10n.filterAll,
+                                QueueFilter.active => l10n.filterActive,
+                                QueueFilter.completed => l10n.filterCompleted,
+                                QueueFilter.failed => l10n.filterFailed,
+                              },
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                color: isSelected
+                                    ? AirDownTheme.of(context).accentTeal
+                                    : AirDownTheme.of(context).textSecondary,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AirDownTheme.of(context).accentTeal
+                                          .withAlpha(35)
+                                    : AirDownTheme.of(context).bgSurface,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '$count',
+                                style: AirDownTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: isSelected
+                                      ? AirDownTheme.of(context).accentTeal
+                                      : AirDownTheme.of(context).textMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+
+              const SizedBox(height: 20),
+
+              // Jobs List or Illustrated Empty State
+              Expanded(
+                child: filteredJobs.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: AirDownTheme.of(context).cardDark,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AirDownTheme.of(context).borderSubtle,
+                                ),
+                              ),
+                              child: Icon(
+                                _filter == QueueFilter.completed
+                                    ? Icons.done_all_rounded
+                                    : Icons.inbox_rounded,
+                                size: 40,
+                                color: AirDownTheme.of(context).textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              _filter == QueueFilter.all
+                                  ? l10n.emptyQueue
+                                  : l10n.emptyFilter,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AirDownTheme.of(context).textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              l10n.emptyQueueHint,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                color: AirDownTheme.of(context).textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: filteredJobs.length,
+                        itemBuilder: (context, index) {
+                          final job = filteredJobs[index];
+                          return JobTile(
+                            job: job,
+                            onPause: () => downloadCubit.pauseJob(job.id),
+                            onResume: () => downloadCubit.resumeJob(job.id),
+                            onCancel: () => downloadCubit.cancelJob(job.id),
+                            onRetry: () => downloadCubit.retryJob(job.id),
+                            onRemove: () => downloadCubit.removeJob(job.id),
+                            onOpenFolder: () =>
+                                _openFileLocation(job.outputPath),
+                            onOpenInTools: () {
+                              context.read<ToolsCubit>().selectAndAnalyzeFile(
+                                job.outputPath,
+                              );
+                              widget.onNavigateToTools?.call(job.outputPath);
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
