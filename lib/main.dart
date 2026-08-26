@@ -119,13 +119,18 @@ void main() async {
     storageDirectoryPath: appDataPath,
   );
   final settingsStorage = SettingsStorage(storageDirectoryPath: appDataPath);
+  final storedSettingsJson = await settingsStorage.load();
+  final initialSettings = storedSettingsJson == null
+      ? SettingsState(downloadDirectory: downloadsPath)
+      : SettingsState.fromJson(storedSettingsJson);
 
   final queueService = DownloadQueueService(
     extractorProvider: extractorProvider,
     ffprobeVerifier: ffprobeVerifier,
     historyStorage: historyStorage,
     ffmpegLocation: ffmpegDir,
-    maxConcurrentDownloads: 3,
+    maxConcurrentDownloads: initialSettings.maxConcurrentDownloads,
+    processRunner: processRunner,
   );
 
   await queueService.initialize();
@@ -147,6 +152,7 @@ void main() async {
       queueService: queueService,
       initialDownloadDir: downloadsPath,
       settingsStorage: settingsStorage,
+      initialSettings: initialSettings,
       hardwareCapabilityDetector: hardwareCapabilityDetector,
     ),
   );
@@ -158,6 +164,7 @@ class AirDownApp extends StatelessWidget {
   final DownloadQueueService queueService;
   final String initialDownloadDir;
   final SettingsStorage? settingsStorage;
+  final SettingsState? initialSettings;
   final HardwareCapabilityDetector hardwareCapabilityDetector;
 
   const AirDownApp({
@@ -167,6 +174,7 @@ class AirDownApp extends StatelessWidget {
     required this.queueService,
     required this.initialDownloadDir,
     this.settingsStorage,
+    this.initialSettings,
     this.hardwareCapabilityDetector = const HardwareCapabilityDetector(),
   });
 
@@ -175,17 +183,25 @@ class AirDownApp extends StatelessWidget {
     return MultiBlocProvider(
       providers: [
         BlocProvider<SettingsCubit>(
-          create: (_) => SettingsCubit(
-            initialDownloadDir: initialDownloadDir,
-            queueService: queueService,
-            storage: settingsStorage,
-          )..load(),
+          create: (_) {
+            final cubit = SettingsCubit(
+              initialDownloadDir: initialDownloadDir,
+              initialState: initialSettings,
+              queueService: queueService,
+              storage: settingsStorage,
+            );
+            if (initialSettings == null) cubit.load();
+            return cubit;
+          },
         ),
         BlocProvider<ComponentCubit>(
-          create: (_) => ComponentCubit(
-            componentManager: componentManager,
-            hardwareCapabilityDetector: hardwareCapabilityDetector,
-          )..loadComponents(),
+          create: (_) =>
+              ComponentCubit(
+                componentManager: componentManager,
+                hardwareCapabilityDetector: hardwareCapabilityDetector,
+              )..initialize(
+                checkUpdates: !Platform.environment.containsKey('FLUTTER_TEST'),
+              ),
         ),
         BlocProvider<DownloadCubit>(
           create: (_) => DownloadCubit(
@@ -195,7 +211,7 @@ class AirDownApp extends StatelessWidget {
           ),
         ),
         BlocProvider<ToolsCubit>(
-          create: (_) => ToolsCubit(
+          create: (providerContext) => ToolsCubit(
             componentManager: componentManager,
             mediaToolsService: MediaToolsService(
               ffmpegExecutablePath: componentManager.getExecutablePath(
@@ -205,10 +221,17 @@ class AirDownApp extends StatelessWidget {
                 ComponentType.ffmpeg,
                 binaryName: 'ffprobe.exe',
               ),
-              hardwareCapabilitiesProvider: () =>
-                  hardwareCapabilityDetector.detectCapabilities(
-                    componentManager.getExecutablePath(ComponentType.ffmpeg),
-                  ),
+              processRunner: componentManager.processRunner,
+              hardwareCapabilitiesProvider: () async {
+                final cached = providerContext
+                    .read<ComponentCubit>()
+                    .state
+                    .hardwareCapabilities;
+                return cached ??
+                    hardwareCapabilityDetector.detectCapabilities(
+                      componentManager.getExecutablePath(ComponentType.ffmpeg),
+                    );
+              },
             ),
           ),
         ),

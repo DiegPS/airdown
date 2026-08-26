@@ -9,6 +9,7 @@ import 'package:airdown/core/downloader/download_queue_service.dart';
 import 'package:airdown/core/downloader/extractor_provider.dart';
 import 'package:airdown/core/downloader/ffprobe_verifier.dart';
 import 'package:airdown/core/downloader/preset_engine.dart';
+import 'package:airdown/core/components/process_runner.dart';
 
 class MockExtractorProvider extends Mock implements ExtractorProvider {}
 
@@ -16,12 +17,15 @@ class MockFfprobeVerifier extends Mock implements FfprobeVerifier {}
 
 class MockProcess extends Mock implements Process {}
 
+class MockProcessRunner extends Mock implements ProcessRunner {}
+
 class FakeDownloadJob extends Fake implements DownloadJob {}
 
 void main() {
   setUpAll(() {
     registerFallbackValue(FakeDownloadJob());
     registerFallbackValue(ProcessSignal.sigterm);
+    registerFallbackValue(ProcessStartMode.normal);
   });
 
   late MockExtractorProvider mockExtractor;
@@ -35,6 +39,7 @@ void main() {
       extractorProvider: mockExtractor,
       ffprobeVerifier: mockFfprobe,
       maxConcurrentDownloads: 2,
+      outputFileExists: (_) => true,
       processTerminator: (process, force) async {
         process.kill(force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
       },
@@ -307,6 +312,84 @@ void main() {
       }
     });
 
+    test('burns a downloaded subtitle into the final video', () async {
+      queueService.dispose();
+      final directory = await Directory.systemTemp.createTemp('airdown_burn_');
+      addTearDown(() => directory.delete(recursive: true));
+      final output = File(
+        '${directory.path}${Platform.pathSeparator}video.mp4',
+      );
+      final subtitle = File(
+        '${directory.path}${Platform.pathSeparator}video.es.srt',
+      );
+      await output.writeAsString('original');
+      await subtitle.writeAsString('1\n00:00:00,000 --> 00:00:01,000\nHola');
+
+      final runner = MockProcessRunner();
+      final process = MockProcess();
+      when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+      when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+      when(() => process.exitCode).thenAnswer((_) async => 0);
+      when(
+        () => runner.start(
+          any(),
+          any(),
+          workingDirectory: any(named: 'workingDirectory'),
+          environment: any(named: 'environment'),
+          includeParentEnvironment: any(named: 'includeParentEnvironment'),
+          mode: any(named: 'mode'),
+        ),
+      ).thenAnswer((invocation) async {
+        final arguments = invocation.positionalArguments[1] as List<String>;
+        await File(arguments.last).writeAsString('video with subtitles');
+        return process;
+      });
+      queueService = DownloadQueueService(
+        extractorProvider: mockExtractor,
+        ffprobeVerifier: mockFfprobe,
+        ffmpegLocation: directory.path,
+        processRunner: runner,
+      );
+      final job = DownloadJob(
+        id: 'burn',
+        url: 'https://example.com/video',
+        title: 'Video',
+        preset: Preset.videoCompatibility1080p,
+        outputPath: output.path,
+        createdAt: DateTime.now(),
+        burnSubtitles: true,
+        subtitleLanguages: 'es,en',
+      );
+      when(
+        () => mockExtractor.executeDownload(
+          any(),
+          ffmpegLocation: any(named: 'ffmpegLocation'),
+          onProcessStarted: any(named: 'onProcessStarted'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.value(
+          job.copyWith(status: DownloadStatus.completed, progress: 1),
+        ),
+      );
+
+      queueService.addJob(job);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(queueService.getJob('burn')?.status, DownloadStatus.completed);
+      expect(await output.readAsString(), 'video with subtitles');
+      expect(await subtitle.exists(), isFalse);
+      verify(
+        () => runner.start(
+          any(),
+          any(that: contains('libx264')),
+          workingDirectory: any(named: 'workingDirectory'),
+          environment: any(named: 'environment'),
+          includeParentEnvironment: any(named: 'includeParentEnvironment'),
+          mode: any(named: 'mode'),
+        ),
+      ).called(1);
+    });
+
     test(
       'shutdown pauses jobs and first requests graceful termination',
       () async {
@@ -446,7 +529,7 @@ void main() {
 
       expect(restoredJobs, hasLength(1));
       expect(restoredJobs.single.status, DownloadStatus.paused);
-      expect(restoredJobs.single.error, contains('reanudar'));
+      expect(restoredJobs.single.error, isNull);
       await controller.close();
       await tempDirectory.delete(recursive: true);
     });

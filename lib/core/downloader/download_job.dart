@@ -9,6 +9,7 @@ enum DownloadStatus {
   processing,
   verifying,
   completed,
+  skipped,
   failed,
   paused,
   canceled;
@@ -27,6 +28,8 @@ enum DownloadStatus {
         return 'Verificando archivo';
       case DownloadStatus.completed:
         return 'Completado';
+      case DownloadStatus.skipped:
+        return 'Omitido (ya descargado)';
       case DownloadStatus.failed:
         return 'Error';
       case DownloadStatus.paused:
@@ -44,6 +47,7 @@ enum DownloadStatus {
 
   bool get isFinished =>
       this == DownloadStatus.completed ||
+      this == DownloadStatus.skipped ||
       this == DownloadStatus.failed ||
       this == DownloadStatus.canceled;
 }
@@ -310,7 +314,10 @@ class DownloadJob extends Equatable {
       status: status,
       progress:
           (json['progress'] as num?)?.toDouble() ??
-          (status == DownloadStatus.completed ? 1.0 : 0.0),
+          (status == DownloadStatus.completed ||
+                  status == DownloadStatus.skipped
+              ? 1.0
+              : 0.0),
       downloadedBytes: json['downloadedBytes'] as int?,
       totalBytes: json['totalBytes'] as int?,
       preset: preset,

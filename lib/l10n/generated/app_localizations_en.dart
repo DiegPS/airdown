@@ -34,6 +34,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acceleratedDownloadsActive => 'Accelerated downloads active';
 
   @override
+  String get enginesLoading => 'Checking engines';
+
+  @override
+  String get enginesMissing => 'Setup required';
+
+  @override
+  String get gpuAvailable => 'GPU available for conversions';
+
+  @override
+  String get cpuProcessingAvailable => 'CPU processing available';
+
+  @override
+  String get installRequiredEngines => 'Install the required engines';
+
+  @override
   String get activeDownloadsTitle => 'Active downloads';
 
   @override
@@ -43,6 +58,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String manyActiveDownloadsMessage(int count) {
     return 'There are $count active downloads. You can pause them and continue next time.';
+  }
+
+  @override
+  String get activeOperationsTitle => 'Operations are still running';
+
+  @override
+  String get activeToolOperationMessage =>
+      'A media tool is processing a file. It must be stopped before AirDown closes.';
+
+  @override
+  String activeDownloadsAndToolMessage(int count) {
+    return 'There are $count active downloads and a media tool is processing. Downloads can be paused; the tool will be stopped.';
   }
 
   @override
@@ -398,6 +425,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statusCompleted => 'Completed';
+
+  @override
+  String get statusSkipped => 'Skipped: already downloaded';
 
   @override
   String get statusFailed => 'Error';
@@ -1013,4 +1043,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restore => 'Restore';
+
+  @override
+  String get resultReady => 'File ready';
+
+  @override
+  String get openFile => 'Open file';
+
+  @override
+  String get operationRemux => 'Changing the container without quality loss...';
+
+  @override
+  String get operationGif => 'Creating an optimized GIF...';
+
+  @override
+  String get operationNormalizeAudio => 'Normalizing volume to -14 LUFS...';
+
+  @override
+  String get operationExtractAudio => 'Extracting the audio track...';
+
+  @override
+  String get operationFastTrim => 'Trimming quickly without re-encoding...';
+
+  @override
+  String get operationExactTrim => 'Trimming with frame-accurate precision...';
+
+  @override
+  String get operationVertical => 'Converting to vertical 9:16 format...';
+
+  @override
+  String get operationVerify => 'Verifying file integrity...';
+
+  @override
+  String get operationContactSheet => 'Creating the contact sheet...';
+
+  @override
+  String get operationDetectSilences => 'Analyzing silence intervals...';
+
+  @override
+  String get operationRemoveSilences => 'Removing silence from the file...';
+
+  @override
+  String get settingsSaveError =>
+      'Settings could not be saved. Check the data folder permissions and try again.';
+
+  @override
+  String get historySaveError =>
+      'Download history could not be saved. The current queue still works, but it may not be restored after restarting.';
+
+  @override
+  String get localPathHint =>
+      'Paste a local file path (for example C:\\\\Videos\\\\stream.mkv)...';
 }

@@ -1,6 +1,8 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -25,6 +27,57 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  auto activity_channel =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "airdown/windows_activity",
+          &flutter::StandardMethodCodec::GetInstance());
+  activity_channel->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "setActivity") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* arguments =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+        if (arguments == nullptr) {
+          result->Error("invalid_arguments", "Expected an argument map.");
+          return;
+        }
+        const auto active_it = arguments->find(flutter::EncodableValue("active"));
+        const bool active = active_it != arguments->end() &&
+                            std::get_if<bool>(&active_it->second) != nullptr &&
+                            std::get<bool>(active_it->second);
+        ::SetThreadExecutionState(active
+            ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+            : ES_CONTINUOUS);
+
+        if (!taskbar_list_) {
+          ::CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
+                             IID_PPV_ARGS(&taskbar_list_));
+          if (taskbar_list_) taskbar_list_->HrInit();
+        }
+        if (taskbar_list_) {
+          if (!active) {
+            taskbar_list_->SetProgressState(GetHandle(), TBPF_NOPROGRESS);
+          } else {
+            const auto progress_it =
+                arguments->find(flutter::EncodableValue("progress"));
+            const auto* progress = progress_it == arguments->end()
+                ? nullptr
+                : std::get_if<double>(&progress_it->second);
+            if (progress == nullptr || *progress <= 0.0) {
+              taskbar_list_->SetProgressState(GetHandle(), TBPF_INDETERMINATE);
+            } else {
+              taskbar_list_->SetProgressState(GetHandle(), TBPF_NORMAL);
+              const auto value = static_cast<ULONGLONG>(*progress * 1000.0);
+              taskbar_list_->SetProgressValue(GetHandle(), value, 1000);
+            }
+          }
+        }
+        result->Success();
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +93,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ::SetThreadExecutionState(ES_CONTINUOUS);
+  if (taskbar_list_) {
+    taskbar_list_->SetProgressState(GetHandle(), TBPF_NOPROGRESS);
+    taskbar_list_.Reset();
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

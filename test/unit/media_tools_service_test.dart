@@ -184,7 +184,7 @@ void main() {
       expect(runner.recordedCalls.length, equals(1));
       final call = runner.recordedCalls.first;
       expect(call, contains('-af'));
-      expect(call, contains('loudnorm'));
+      expect(call, contains('loudnorm=I=-14:LRA=11:TP=-1.5'));
     });
 
     test('trimMedia executes quick copy and exact re-encode modes', () async {

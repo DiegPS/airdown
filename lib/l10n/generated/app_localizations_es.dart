@@ -34,6 +34,21 @@ class AppLocalizationsEs extends AppLocalizations {
   String get acceleratedDownloadsActive => 'Descargas aceleradas activas';
 
   @override
+  String get enginesLoading => 'Comprobando motores';
+
+  @override
+  String get enginesMissing => 'Configuración pendiente';
+
+  @override
+  String get gpuAvailable => 'GPU disponible para conversiones';
+
+  @override
+  String get cpuProcessingAvailable => 'Procesamiento por CPU disponible';
+
+  @override
+  String get installRequiredEngines => 'Instala los motores requeridos';
+
+  @override
   String get activeDownloadsTitle => 'Hay descargas activas';
 
   @override
@@ -43,6 +58,18 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String manyActiveDownloadsMessage(int count) {
     return 'Hay $count descargas activas. Puedes pausarlas para continuarlas la próxima vez.';
+  }
+
+  @override
+  String get activeOperationsTitle => 'Hay operaciones activas';
+
+  @override
+  String get activeToolOperationMessage =>
+      'Hay una herramienta multimedia procesando un archivo. Debe detenerse antes de cerrar AirDown.';
+
+  @override
+  String activeDownloadsAndToolMessage(int count) {
+    return 'Hay $count descargas activas y una herramienta multimedia procesando. Las descargas pueden pausarse; la herramienta se detendrá.';
   }
 
   @override
@@ -402,6 +429,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get statusCompleted => 'Completado';
+
+  @override
+  String get statusSkipped => 'Omitido: ya descargado';
 
   @override
   String get statusFailed => 'Error';
@@ -1024,4 +1054,56 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get restore => 'Restaurar';
+
+  @override
+  String get resultReady => 'Archivo listo';
+
+  @override
+  String get openFile => 'Abrir archivo';
+
+  @override
+  String get operationRemux => 'Cambiando el contenedor sin perder calidad...';
+
+  @override
+  String get operationGif => 'Generando GIF optimizado...';
+
+  @override
+  String get operationNormalizeAudio => 'Normalizando volumen a -14 LUFS...';
+
+  @override
+  String get operationExtractAudio => 'Extrayendo la pista de audio...';
+
+  @override
+  String get operationFastTrim => 'Recortando rápidamente sin recodificar...';
+
+  @override
+  String get operationExactTrim =>
+      'Recortando con precisión fotograma a fotograma...';
+
+  @override
+  String get operationVertical => 'Convirtiendo a formato vertical 9:16...';
+
+  @override
+  String get operationVerify => 'Verificando la integridad del archivo...';
+
+  @override
+  String get operationContactSheet => 'Generando la hoja de contactos...';
+
+  @override
+  String get operationDetectSilences => 'Analizando intervalos de silencio...';
+
+  @override
+  String get operationRemoveSilences => 'Eliminando silencios del archivo...';
+
+  @override
+  String get settingsSaveError =>
+      'No se pudo guardar la configuración. Revisa los permisos de la carpeta de datos e inténtalo de nuevo.';
+
+  @override
+  String get historySaveError =>
+      'No se pudo guardar el historial de descargas. La cola actual sigue funcionando, pero podría no recuperarse al reiniciar.';
+
+  @override
+  String get localPathHint =>
+      'Pega la ruta de un archivo local (ej. C:\\\\Videos\\\\stream.mkv)...';
 }

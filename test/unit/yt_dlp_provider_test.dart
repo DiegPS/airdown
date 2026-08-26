@@ -14,6 +14,30 @@ class MockProcessRunner extends Mock implements ProcessRunner {}
 
 class MockProcess extends Mock implements Process {}
 
+void stubStartedProcess(
+  MockProcessRunner runner, {
+  required String stdout,
+  required String stderr,
+  required int exitCode,
+}) {
+  final process = MockProcess();
+  when(() => process.stdout)
+      .thenAnswer((_) => Stream.value(utf8.encode(stdout)));
+  when(() => process.stderr)
+      .thenAnswer((_) => Stream.value(utf8.encode(stderr)));
+  when(() => process.exitCode).thenAnswer((_) async => exitCode);
+  when(
+    () => runner.start(
+      any(),
+      any(),
+      workingDirectory: any(named: 'workingDirectory'),
+      environment: any(named: 'environment'),
+      includeParentEnvironment: any(named: 'includeParentEnvironment'),
+      mode: any(named: 'mode'),
+    ),
+  ).thenAnswer((_) async => process);
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(ProcessStartMode.normal);
@@ -45,17 +69,11 @@ void main() {
           '_type': 'video',
         };
 
-        when(
-          () => mockProcessRunner.run(
-            any(),
-            any(that: contains('--dump-single-json')),
-            workingDirectory: any(named: 'workingDirectory'),
-            environment: any(named: 'environment'),
-            includeParentEnvironment: any(named: 'includeParentEnvironment'),
-            runInShell: any(named: 'runInShell'),
-          ),
-        ).thenAnswer(
-          (_) async => ProcessResult(1, 0, jsonEncode(sampleJson), ''),
+        stubStartedProcess(
+          mockProcessRunner,
+          stdout: jsonEncode(sampleJson),
+          stderr: '',
+          exitCode: 0,
         );
 
         final mediaInfo = await ytDlpProvider.fetchMediaInfo(
@@ -70,22 +88,11 @@ void main() {
     );
 
     test('throws semantic exception when yt-dlp returns error code', () async {
-      when(
-        () => mockProcessRunner.run(
-          any(),
-          any(that: contains('--dump-single-json')),
-          workingDirectory: any(named: 'workingDirectory'),
-          environment: any(named: 'environment'),
-          includeParentEnvironment: any(named: 'includeParentEnvironment'),
-          runInShell: any(named: 'runInShell'),
-        ),
-      ).thenAnswer(
-        (_) async => ProcessResult(
-          1,
-          1,
-          '',
-          'ERROR: [youtube] test_id: Private video. Sign in if you have been granted access',
-        ),
+      stubStartedProcess(
+        mockProcessRunner,
+        stdout: '',
+        stderr: 'ERROR: [youtube] test_id: Private video. Sign in if you have been granted access',
+        exitCode: 1,
       );
 
       expect(
@@ -170,6 +177,41 @@ void main() {
       final lastJob = emittedJobs.last;
       expect(lastJob.status, equals(DownloadStatus.completed));
       expect(lastJob.progress, equals(1.0));
+    });
+
+    test('marks archive duplicates as skipped instead of completed', () async {
+      final process = MockProcess();
+      when(() => process.stdout).thenAnswer(
+        (_) => Stream.value(
+          utf8.encode(
+            '[download] abc has already been recorded in the archive\n',
+          ),
+        ),
+      );
+      when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+      when(() => process.exitCode).thenAnswer((_) async => 0);
+      when(
+        () => mockProcessRunner.start(
+          any(),
+          any(),
+          workingDirectory: any(named: 'workingDirectory'),
+          environment: any(named: 'environment'),
+          includeParentEnvironment: any(named: 'includeParentEnvironment'),
+          mode: any(named: 'mode'),
+        ),
+      ).thenAnswer((_) async => process);
+
+      final job = DownloadJob(
+        id: 'duplicate',
+        url: 'https://youtube.com/watch?v=duplicate',
+        title: 'Duplicate',
+        preset: Preset.videoCompatibility1080p,
+        outputPath: 'C:/Downloads/duplicate.mp4',
+        createdAt: DateTime.now(),
+      );
+
+      final emitted = await ytDlpProvider.executeDownload(job).toList();
+      expect(emitted.last.status, DownloadStatus.skipped);
     });
   });
 }

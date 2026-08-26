@@ -27,6 +27,10 @@ class MediaPreviewCard extends StatefulWidget {
   onDownloadSingle;
   final VoidCallback onOpenPlaylist;
   final VoidCallback onClose;
+  final bool initialEmbedSubtitles;
+  final bool initialSponsorBlock;
+  final String initialSubtitleLanguages;
+  final int initialConcurrentFragments;
 
   const MediaPreviewCard({
     super.key,
@@ -34,6 +38,10 @@ class MediaPreviewCard extends StatefulWidget {
     required this.onDownloadSingle,
     required this.onOpenPlaylist,
     required this.onClose,
+    this.initialEmbedSubtitles = false,
+    this.initialSponsorBlock = false,
+    this.initialSubtitleLanguages = 'es,en.*',
+    this.initialConcurrentFragments = 4,
   });
 
   @override
@@ -69,6 +77,34 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
   bool _enableCustomFormat = false;
   String? _selectedVideoFormatId;
   String? _selectedAudioFormatId;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyGlobalDefaults();
+  }
+
+  @override
+  void didUpdateWidget(covariant MediaPreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mediaInfo.id != widget.mediaInfo.id) {
+      _applyGlobalDefaults();
+    }
+  }
+
+  void _applyGlobalDefaults() {
+    _embedSubtitles = widget.initialEmbedSubtitles;
+    _sponsorblockRemove = widget.initialSponsorBlock;
+    _selectedSubtitleLang = switch (widget.initialSubtitleLanguages) {
+      'es,en' => 'es,en.*',
+      'es' => 'es.*',
+      'en' => 'en.*',
+      final value when {'es,en.*', 'es.*', 'en.*', 'all'}.contains(value) =>
+        value,
+      _ => 'es,en.*',
+    };
+    _turboFragments = widget.initialConcurrentFragments;
+  }
 
   final List<Preset> _videoPresets = [
     Preset.videoCompatibility1080p,

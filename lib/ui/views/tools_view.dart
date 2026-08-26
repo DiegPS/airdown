@@ -5,6 +5,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/tools/media_analysis_model.dart';
 import '../../core/tools/media_tools_service.dart';
@@ -152,6 +153,24 @@ class _ToolsViewState extends State<ToolsView> {
         );
     }
   }
+
+  String _operationLabel(
+    AppLocalizations l10n,
+    MediaOperationType? operation,
+  ) => switch (operation) {
+    MediaOperationType.remux => l10n.operationRemux,
+    MediaOperationType.gif => l10n.operationGif,
+    MediaOperationType.normalizeAudio => l10n.operationNormalizeAudio,
+    MediaOperationType.extractAudio => l10n.operationExtractAudio,
+    MediaOperationType.fastTrim => l10n.operationFastTrim,
+    MediaOperationType.exactTrim => l10n.operationExactTrim,
+    MediaOperationType.vertical => l10n.operationVertical,
+    MediaOperationType.verify => l10n.operationVerify,
+    MediaOperationType.contactSheet => l10n.operationContactSheet,
+    MediaOperationType.detectSilences => l10n.operationDetectSilences,
+    MediaOperationType.removeSilences => l10n.operationRemoveSilences,
+    null => l10n.processingWithFfmpeg,
+  };
 
   ({String title, String description, String badge, String action})
   _getRecommendationMetadata(
@@ -470,6 +489,9 @@ class _ToolsViewState extends State<ToolsView> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return BlocConsumer<ToolsCubit, ToolsState>(
+      listenWhen: (previous, current) =>
+          previous.lastResultPath != current.lastResultPath &&
+          current.lastResultPath != null,
       listener: (context, state) {
         if (state.lastResultPath != null) {
           ScaffoldMessenger.of(context).clearSnackBars();
@@ -497,6 +519,12 @@ class _ToolsViewState extends State<ToolsView> {
                     ),
                   ),
                 ],
+              ),
+              action: SnackBarAction(
+                label: l10n.openFolder,
+                onPressed: () {
+                  launchUrl(Uri.directory(p.dirname(state.lastResultPath!)));
+                },
               ),
             ),
           );
@@ -568,25 +596,183 @@ class _ToolsViewState extends State<ToolsView> {
                       color: AirDownTheme.of(context).accentTeal.withAlpha(60),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              value: state.operationProgress > 0
+                                  ? state.operationProgress
+                                  : null,
+                              strokeWidth: 2.5,
+                              color: AirDownTheme.of(context).accentTeal,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _operationLabel(l10n, state.activeOperation),
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: AirDownTheme.of(context).accentTeal,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 4,
+                                  children: [
+                                    Text(
+                                      '${(state.operationProgress * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                                      style: AirDownTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: AirDownTheme.of(context)
+                                            .textSecondary,
+                                      ),
+                                    ),
+                                    if (state.operationSpeed != null)
+                                      Text(
+                                        state.operationSpeed!,
+                                        style: AirDownTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                          color: AirDownTheme.of(context)
+                                              .textSecondary,
+                                        ),
+                                      ),
+                                    if (state.activeEncoder != null)
+                                      Text(
+                                        state.activeEncoderUsesGpu
+                                            ? 'GPU • ${state.activeEncoder}'
+                                            : state.activeEncoder!,
+                                        style: AirDownTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: state.activeEncoderUsesGpu
+                                              ? AirDownTheme.of(context)
+                                                    .accentSuccess
+                                              : AirDownTheme.of(context)
+                                                    .textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.stop_rounded, size: 15),
+                            label: Text(l10n.cancel),
+                            onPressed: () => context
+                                .read<ToolsCubit>()
+                                .cancelActiveOperation(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          minHeight: 5,
+                          value: state.operationProgress > 0
+                              ? state.operationProgress
+                              : null,
+                          backgroundColor: AirDownTheme.of(context).bgSurface,
                           color: AirDownTheme.of(context).accentTeal,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                    ],
+                  ),
+                ),
+
+              if (!state.isProcessing && state.lastResultPath != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AirDownTheme.of(context).accentSuccess.withAlpha(14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AirDownTheme.of(context).accentSuccess
+                          .withAlpha(55),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.task_alt_rounded,
+                        color: AirDownTheme.of(context).accentSuccess,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 11),
                       Expanded(
-                        child: Text(
-                          state.activeOperation ?? l10n.processingWithFfmpeg,
-                          style: GoogleFonts.plusJakartaSans(
-                            color: AirDownTheme.of(context).accentTeal,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.resultReady,
+                              style: GoogleFonts.plusJakartaSans(
+                                color: AirDownTheme.of(context).textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              p.basename(state.lastResultPath!),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AirDownTheme.monoStyle(
+                                context,
+                                fontSize: 11,
+                                color: AirDownTheme.of(context).textSecondary,
+                              ),
+                            ),
+                            if (state.activeEncoder != null) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                state.activeEncoderUsesGpu
+                                    ? 'GPU • ${state.activeEncoder}'
+                                    : state.activeEncoder!,
+                                style: AirDownTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: state.activeEncoderUsesGpu
+                                      ? AirDownTheme.of(context).accentSuccess
+                                      : AirDownTheme.of(context).textMuted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      TextButton.icon(
+                        icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                        label: Text(l10n.openFile),
+                        onPressed: () => launchUrl(
+                          Uri.file(state.lastResultPath!, windows: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.folder_open_rounded, size: 16),
+                        label: Text(l10n.openFolder),
+                        onPressed: () => launchUrl(
+                          Uri.directory(p.dirname(state.lastResultPath!)),
                         ),
                       ),
                     ],
@@ -815,7 +1001,7 @@ class _ToolsViewState extends State<ToolsView> {
                         fontWeight: FontWeight.w500,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Pega la ruta de un archivo local (ej. C:\\Videos\\stream.mkv)...',
+                        hintText: l10n.localPathHint,
                         hintStyle: GoogleFonts.plusJakartaSans(
                           fontSize: 13,
                           color: AirDownTheme.of(context).textMuted,

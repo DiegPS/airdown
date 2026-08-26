@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -38,9 +39,12 @@ void main() {
 
     when(() => mockQueueService.jobsStream)
         .thenAnswer((_) => jobsStreamController.stream);
+    when(() => mockQueueService.persistenceErrors)
+        .thenAnswer((_) => const Stream.empty());
     when(() => mockQueueService.jobs).thenReturn([]);
     when(() => mockManager.checkMissingRequirements(any()))
         .thenAnswer((_) async => []);
+    when(() => mockExtractor.cancelInspection()).thenAnswer((_) async {});
 
     downloadCubit = DownloadCubit(
       extractorProvider: mockExtractor,
@@ -93,6 +97,30 @@ void main() {
       },
     );
 
+    test('cancelInspection ignores a late metadata result', () async {
+      final result = Completer<MediaInfo>();
+      when(() => mockExtractor.fetchMediaInfo(any()))
+          .thenAnswer((_) => result.future);
+
+      final inspection = downloadCubit.inspectUrl('https://example.com/slow');
+      await Future<void>.delayed(Duration.zero);
+      expect(downloadCubit.state.isInspecting, isTrue);
+
+      await downloadCubit.cancelInspection();
+      result.complete(
+        const MediaInfo(
+          id: 'late',
+          title: 'Late result',
+          url: 'https://example.com/slow',
+        ),
+      );
+      await inspection;
+
+      expect(downloadCubit.state.isInspecting, isFalse);
+      expect(downloadCubit.state.inspectedMedia, isNull);
+      verify(() => mockExtractor.cancelInspection()).called(1);
+    });
+
     test('startDownload prompts capability installation when FFmpeg is missing for 1080p', () async {
       const sampleMedia = MediaInfo(
         id: 'vid1',
@@ -142,5 +170,69 @@ void main() {
         verify(() => mockQueueService.addJob(any())).called(1);
       },
     );
+
+    test(
+      'concatenated playlist creates one job with selected indices',
+      () async {
+        when(() => mockQueueService.addJob(any())).thenReturn(null);
+        const playlist = MediaInfo(
+          id: 'playlist',
+          title: 'My playlist',
+          url: 'https://youtube.com/playlist?list=abc',
+          isPlaylist: true,
+          playlistEntries: [
+            PlaylistEntry(id: 'a', title: 'A'),
+            PlaylistEntry(id: 'b', title: 'B'),
+            PlaylistEntry(id: 'c', title: 'C'),
+            PlaylistEntry(id: 'd', title: 'D'),
+            PlaylistEntry(id: 'e', title: 'E'),
+          ],
+        );
+
+        final result = await downloadCubit.requestPlaylistDownload(
+          mediaInfo: playlist,
+          selectedEntries: [
+            playlist.playlistEntries![1],
+            playlist.playlistEntries![4],
+          ],
+          preset: Preset.videoCompatibility1080p,
+          outputDir: 'C:/Downloads',
+          concatPlaylist: true,
+        );
+
+        final captured =
+            verify(() => mockQueueService.addJob(captureAny())).captured.single
+                as DownloadJob;
+        expect(result, isTrue);
+        expect(captured.concatPlaylist, isTrue);
+        expect(captured.playlistItems, '2,5');
+        verifyNever(() => mockQueueService.addPlaylistJobs(any()));
+      },
+    );
+
+    test('sanitizes reserved Windows names and avoids overwriting', () async {
+      final directory = await Directory.systemTemp.createTemp('airdown_name_');
+      addTearDown(() => directory.delete(recursive: true));
+      final existing = File(
+        '${directory.path}${Platform.pathSeparator}_CON.mp4',
+      );
+      await existing.writeAsString('existing');
+      when(() => mockQueueService.addJob(any())).thenReturn(null);
+
+      await downloadCubit.requestDownload(
+        mediaInfo: const MediaInfo(
+          id: 'reserved',
+          title: 'CON',
+          url: 'https://example.com/video',
+        ),
+        preset: Preset.videoCompatibility1080p,
+        outputDir: directory.path,
+      );
+
+      final captured =
+          verify(() => mockQueueService.addJob(captureAny())).captured.single
+              as DownloadJob;
+      expect(captured.outputPath, endsWith('_CON (2).mp4'));
+    });
   });
 }

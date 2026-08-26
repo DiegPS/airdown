@@ -3,6 +3,8 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <wrl/client.h>
+#include <shobjidl.h>
 
 #include <memory>
 
@@ -28,6 +30,7 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_list_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

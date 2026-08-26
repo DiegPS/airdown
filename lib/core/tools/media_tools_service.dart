@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,33 @@ import '../components/process_runner.dart';
 import 'media_analysis_model.dart';
 
 typedef HardwareCapabilitiesProvider = Future<HardwareCapabilities> Function();
+typedef MediaProgressCallback = void Function(MediaOperationProgress progress);
+typedef MediaEncoderCallback = void Function(String encoder, bool usesGpu);
+
+class MediaOperationProgress {
+  final double fraction;
+  final double processedSeconds;
+  final double? totalSeconds;
+  final String? speed;
+  final int? frame;
+  final int? totalSizeBytes;
+
+  const MediaOperationProgress({
+    required this.fraction,
+    required this.processedSeconds,
+    this.totalSeconds,
+    this.speed,
+    this.frame,
+    this.totalSizeBytes,
+  });
+}
+
+class MediaOperationCancelledException implements Exception {
+  const MediaOperationCancelledException();
+
+  @override
+  String toString() => 'La operación multimedia fue cancelada.';
+}
 
 class SilenceInterval {
   final double startSeconds;
@@ -47,6 +75,8 @@ class MediaToolsService {
   final HardwareCapabilitiesProvider? hardwareCapabilitiesProvider;
   Future<HardwareCapabilities?>? _hardwareCapabilitiesFuture;
   String lastVideoEncoder = 'CPU (libx264)';
+  Process? _activeProcess;
+  bool _cancelRequested = false;
 
   MediaToolsService({
     required this.ffmpegExecutablePath,
@@ -56,6 +86,7 @@ class MediaToolsService {
   });
 
   bool get lastOperationUsedGpu => lastVideoEncoder != 'CPU (libx264)';
+  bool get hasActiveOperation => _activeProcess != null;
 
   Future<HardwareCapabilities?> _getHardwareCapabilities() {
     return _hardwareCapabilitiesFuture ??= () async {
@@ -70,17 +101,25 @@ class MediaToolsService {
   Future<ProcessResult> _runVideoTranscode({
     required List<String> argumentsBeforeEncoder,
     required List<String> argumentsAfterEncoder,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
+    MediaEncoderCallback? onEncoderChanged,
   }) async {
     final capabilities = await _getHardwareCapabilities();
     final hardwareEncoder = _selectHardwareEncoder(capabilities);
     if (hardwareEncoder != null) {
-      final result = await processRunner.run(ffmpegExecutablePath, [
-        ...argumentsBeforeEncoder,
-        ...hardwareEncoder.arguments,
-        '-pix_fmt',
-        'yuv420p',
-        ...argumentsAfterEncoder,
-      ]);
+      onEncoderChanged?.call(hardwareEncoder.label, true);
+      final result = await _executeFfmpeg(
+        [
+          ...argumentsBeforeEncoder,
+          ...hardwareEncoder.arguments,
+          '-pix_fmt',
+          'yuv420p',
+          ...argumentsAfterEncoder,
+        ],
+        durationSeconds: durationSeconds,
+        onProgress: onProgress,
+      );
       if (result.exitCode == 0) {
         lastVideoEncoder = hardwareEncoder.label;
         return result;
@@ -88,18 +127,154 @@ class MediaToolsService {
     }
 
     lastVideoEncoder = 'CPU (libx264)';
-    return processRunner.run(ffmpegExecutablePath, [
-      ...argumentsBeforeEncoder,
-      '-c:v',
-      'libx264',
-      '-preset',
-      'fast',
-      '-crf',
-      '18',
-      '-pix_fmt',
-      'yuv420p',
-      ...argumentsAfterEncoder,
+    onEncoderChanged?.call(lastVideoEncoder, false);
+    return _executeFfmpeg(
+      [
+        ...argumentsBeforeEncoder,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'fast',
+        '-crf',
+        '18',
+        '-pix_fmt',
+        'yuv420p',
+        ...argumentsAfterEncoder,
+      ],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
+  }
+
+  Future<ProcessResult> _executeFfmpeg(
+    List<String> arguments, {
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
+  }) async {
+    if (onProgress == null) {
+      return processRunner.run(ffmpegExecutablePath, arguments);
+    }
+    if (_activeProcess != null) {
+      throw StateError('Ya hay una operación multimedia en ejecución.');
+    }
+
+    _cancelRequested = false;
+    final process = await processRunner.start(ffmpegExecutablePath, [
+      '-hide_banner',
+      '-progress',
+      'pipe:1',
+      '-stats_period',
+      '0.25',
+      '-nostats',
+      '-nostdin',
+      ...arguments,
     ]);
+    _activeProcess = process;
+
+    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    final stdoutBuffer = StringBuffer();
+    var processedSeconds = 0.0;
+    String? speed;
+    int? frame;
+    int? totalSize;
+
+    try {
+      await for (final line
+          in process.stdout
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        stdoutBuffer.writeln(line);
+        final separator = line.indexOf('=');
+        if (separator <= 0) continue;
+        final key = line.substring(0, separator);
+        final value = line.substring(separator + 1).trim();
+        switch (key) {
+          case 'out_time_us':
+          case 'out_time_ms':
+            final raw = int.tryParse(value);
+            if (raw != null) processedSeconds = raw / 1000000;
+            break;
+          case 'out_time':
+            processedSeconds = _parseFfmpegTimestamp(value) ?? processedSeconds;
+            break;
+          case 'speed':
+            speed = value;
+            break;
+          case 'frame':
+            frame = int.tryParse(value);
+            break;
+          case 'total_size':
+            totalSize = int.tryParse(value);
+            break;
+          case 'progress':
+            final total = durationSeconds;
+            final fraction = value == 'end'
+                ? 1.0
+                : (total != null && total > 0
+                      ? (processedSeconds / total).clamp(0.0, 0.99)
+                      : 0.0);
+            onProgress(
+              MediaOperationProgress(
+                fraction: fraction,
+                processedSeconds: processedSeconds,
+                totalSeconds: total,
+                speed: speed,
+                frame: frame,
+                totalSizeBytes: totalSize,
+              ),
+            );
+            break;
+        }
+      }
+
+      final exitCode = await process.exitCode;
+      final stderr = await stderrFuture;
+      if (_cancelRequested) throw const MediaOperationCancelledException();
+      return ProcessResult(
+        process.pid,
+        exitCode,
+        stdoutBuffer.toString(),
+        stderr,
+      );
+    } finally {
+      if (identical(_activeProcess, process)) _activeProcess = null;
+    }
+  }
+
+  double? _parseFfmpegTimestamp(String value) {
+    final parts = value.split(':');
+    if (parts.length != 3) return null;
+    final hours = double.tryParse(parts[0]);
+    final minutes = double.tryParse(parts[1]);
+    final seconds = double.tryParse(parts[2]);
+    if (hours == null || minutes == null || seconds == null) return null;
+    return hours * 3600 + minutes * 60 + seconds;
+  }
+
+  Future<void> cancelActiveOperation() async {
+    final process = _activeProcess;
+    if (process == null) return;
+    _cancelRequested = true;
+    await _terminateProcessTree(process);
+  }
+
+  Future<void> shutdown() => cancelActiveOperation();
+
+  Future<void> _terminateProcessTree(Process process) async {
+    if (Platform.isWindows) {
+      try {
+        await Process.run('taskkill', [
+          '/PID',
+          '${process.pid}',
+          '/T',
+          '/F',
+        ]).timeout(const Duration(seconds: 2));
+        return;
+      } catch (_) {}
+    }
+    try {
+      process.kill(ProcessSignal.sigkill);
+    } catch (_) {}
   }
 
   _HardwareEncoder? _selectHardwareEncoder(HardwareCapabilities? capabilities) {
@@ -267,15 +442,14 @@ class MediaToolsService {
   Future<void> remuxMedia({
     required String inputPath,
     required String outputPath,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-y',
-      '-i',
-      inputPath,
-      '-c',
-      'copy',
-      outputPath,
-    ]);
+    final res = await _executeFfmpeg(
+      ['-y', '-i', inputPath, '-c', 'copy', outputPath],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al realizar Remux: ${res.stderr}');
     }
@@ -288,6 +462,8 @@ class MediaToolsService {
     String? duration,
     int fps = 15,
     int width = 480,
+    double? sourceDurationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
     final filter =
         'fps=$fps,scale=$width:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse';
@@ -310,7 +486,12 @@ class MediaToolsService {
       outputPath,
     ];
 
-    final res = await processRunner.run(ffmpegExecutablePath, args);
+    final requestedDuration = double.tryParse(duration?.trim() ?? '');
+    final res = await _executeFfmpeg(
+      args,
+      durationSeconds: requestedDuration ?? sourceDurationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al generar GIF: ${res.stderr}');
     }
@@ -319,17 +500,23 @@ class MediaToolsService {
   Future<void> normalizeAudio({
     required String inputPath,
     required String outputPath,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-y',
-      '-i',
-      inputPath,
-      '-c:v',
-      'copy',
-      '-af',
-      'loudnorm',
-      outputPath,
-    ]);
+    final res = await _executeFfmpeg(
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-c:v',
+        'copy',
+        '-af',
+        'loudnorm=I=-14:LRA=11:TP=-1.5',
+        outputPath,
+      ],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al normalizar audio: ${res.stderr}');
     }
@@ -339,6 +526,8 @@ class MediaToolsService {
     required String inputPath,
     required String outputPath,
     String format = 'mp3',
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
     final codecArg = format.toLowerCase() == 'mp3'
         ? ['-c:a', 'libmp3lame', '-b:a', '320k']
@@ -346,14 +535,11 @@ class MediaToolsService {
               ? ['-c:a', 'aac', '-b:a', '256k']
               : ['-c:a', 'copy']);
 
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-y',
-      '-i',
-      inputPath,
-      '-vn',
-      ...codecArg,
-      outputPath,
-    ]);
+    final res = await _executeFfmpeg(
+      ['-y', '-i', inputPath, '-vn', ...codecArg, outputPath],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al extraer audio: ${res.stderr}');
     }
@@ -365,6 +551,9 @@ class MediaToolsService {
     required String startTime,
     required String endTime,
     bool exactReencode = false,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
+    MediaEncoderCallback? onEncoderChanged,
   }) async {
     final beforeEncoder = <String>[
       '-y',
@@ -379,13 +568,15 @@ class MediaToolsService {
         ? await _runVideoTranscode(
             argumentsBeforeEncoder: beforeEncoder,
             argumentsAfterEncoder: ['-c:a', 'aac', '-b:a', '192k', outputPath],
+            durationSeconds: durationSeconds,
+            onProgress: onProgress,
+            onEncoderChanged: onEncoderChanged,
           )
-        : await processRunner.run(ffmpegExecutablePath, [
-            ...beforeEncoder,
-            '-c',
-            'copy',
-            outputPath,
-          ]);
+        : await _executeFfmpeg(
+            [...beforeEncoder, '-c', 'copy', outputPath],
+            durationSeconds: durationSeconds,
+            onProgress: onProgress,
+          );
     if (res.exitCode != 0) {
       throw Exception('Error al recortar archivo: ${res.stderr}');
     }
@@ -395,6 +586,9 @@ class MediaToolsService {
     required String inputPath,
     required String outputPath,
     String mode = 'blur',
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
+    MediaEncoderCallback? onEncoderChanged,
   }) async {
     String filter;
     if (mode == 'crop') {
@@ -407,23 +601,26 @@ class MediaToolsService {
 
     final res = await _runVideoTranscode(
       argumentsBeforeEncoder: ['-y', '-i', inputPath, '-lavfi', filter],
-      argumentsAfterEncoder: ['-c:a', 'copy', outputPath],
+      argumentsAfterEncoder: ['-c:a', 'aac', '-b:a', '192k', outputPath],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+      onEncoderChanged: onEncoderChanged,
     );
     if (res.exitCode != 0) {
       throw Exception('Error al convertir a 9:16 vertical: ${res.stderr}');
     }
   }
 
-  Future<bool> verifyIntegrity(String inputPath) async {
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-v',
-      'error',
-      '-i',
-      inputPath,
-      '-f',
-      'null',
-      '-',
-    ]);
+  Future<bool> verifyIntegrity(
+    String inputPath, {
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
+  }) async {
+    final res = await _executeFfmpeg(
+      ['-v', 'error', '-i', inputPath, '-f', 'null', '-'],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     return res.exitCode == 0 && res.stderr.toString().trim().isEmpty;
   }
 
@@ -432,19 +629,20 @@ class MediaToolsService {
     required String outputPath,
     int columns = 3,
     int rows = 3,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
+    final frameCount = columns * rows;
+    final interval = durationSeconds != null && durationSeconds > 0
+        ? durationSeconds / frameCount
+        : 10.0;
     final filter =
-        'select=\'not(mod(n\\,500))\',scale=320:180,tile=${columns}x$rows';
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-y',
-      '-i',
-      inputPath,
-      '-vf',
-      filter,
-      '-frames:v',
-      '1',
-      outputPath,
-    ]);
+        'fps=1/${interval.toStringAsFixed(3)},scale=320:180,tile=${columns}x$rows';
+    final res = await _executeFfmpeg(
+      ['-y', '-i', inputPath, '-vf', filter, '-frames:v', '1', outputPath],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al generar hoja de miniaturas: ${res.stderr}');
     }
@@ -454,16 +652,22 @@ class MediaToolsService {
     required String inputPath,
     double noiseDb = -30,
     double minDurationSec = 1.5,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-i',
-      inputPath,
-      '-af',
-      'silencedetect=noise=${noiseDb}dB:d=$minDurationSec',
-      '-f',
-      'null',
-      '-',
-    ]);
+    final res = await _executeFfmpeg(
+      [
+        '-i',
+        inputPath,
+        '-af',
+        'silencedetect=noise=${noiseDb}dB:d=$minDurationSec',
+        '-f',
+        'null',
+        '-',
+      ],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
 
     final stderr = res.stderr.toString();
     final intervals = <SilenceInterval>[];
@@ -510,17 +714,23 @@ class MediaToolsService {
     required String outputPath,
     double noiseDb = -30,
     double minDurationSec = 1.0,
+    double? durationSeconds,
+    MediaProgressCallback? onProgress,
   }) async {
-    final res = await processRunner.run(ffmpegExecutablePath, [
-      '-y',
-      '-i',
-      inputPath,
-      '-af',
-      'silenceremove=stop_periods=-1:stop_duration=$minDurationSec:stop_threshold=${noiseDb}dB',
-      '-c:v',
-      'copy',
-      outputPath,
-    ]);
+    final res = await _executeFfmpeg(
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-af',
+        'silenceremove=stop_periods=-1:stop_duration=$minDurationSec:stop_threshold=${noiseDb}dB',
+        '-c:v',
+        'copy',
+        outputPath,
+      ],
+      durationSeconds: durationSeconds,
+      onProgress: onProgress,
+    );
     if (res.exitCode != 0) {
       throw Exception('Error al eliminar silencios: ${res.stderr}');
     }

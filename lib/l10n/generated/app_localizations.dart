@@ -146,6 +146,36 @@ abstract class AppLocalizations {
   /// **'Descargas aceleradas activas'**
   String get acceleratedDownloadsActive;
 
+  /// No description provided for @enginesLoading.
+  ///
+  /// In es, this message translates to:
+  /// **'Comprobando motores'**
+  String get enginesLoading;
+
+  /// No description provided for @enginesMissing.
+  ///
+  /// In es, this message translates to:
+  /// **'Configuración pendiente'**
+  String get enginesMissing;
+
+  /// No description provided for @gpuAvailable.
+  ///
+  /// In es, this message translates to:
+  /// **'GPU disponible para conversiones'**
+  String get gpuAvailable;
+
+  /// No description provided for @cpuProcessingAvailable.
+  ///
+  /// In es, this message translates to:
+  /// **'Procesamiento por CPU disponible'**
+  String get cpuProcessingAvailable;
+
+  /// No description provided for @installRequiredEngines.
+  ///
+  /// In es, this message translates to:
+  /// **'Instala los motores requeridos'**
+  String get installRequiredEngines;
+
   /// No description provided for @activeDownloadsTitle.
   ///
   /// In es, this message translates to:
@@ -163,6 +193,24 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Hay {count} descargas activas. Puedes pausarlas para continuarlas la próxima vez.'**
   String manyActiveDownloadsMessage(int count);
+
+  /// No description provided for @activeOperationsTitle.
+  ///
+  /// In es, this message translates to:
+  /// **'Hay operaciones activas'**
+  String get activeOperationsTitle;
+
+  /// No description provided for @activeToolOperationMessage.
+  ///
+  /// In es, this message translates to:
+  /// **'Hay una herramienta multimedia procesando un archivo. Debe detenerse antes de cerrar AirDown.'**
+  String get activeToolOperationMessage;
+
+  /// No description provided for @activeDownloadsAndToolMessage.
+  ///
+  /// In es, this message translates to:
+  /// **'Hay {count} descargas activas y una herramienta multimedia procesando. Las descargas pueden pausarse; la herramienta se detendrá.'**
+  String activeDownloadsAndToolMessage(int count);
 
   /// No description provided for @cancel.
   ///
@@ -757,6 +805,12 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Completado'**
   String get statusCompleted;
+
+  /// No description provided for @statusSkipped.
+  ///
+  /// In es, this message translates to:
+  /// **'Omitido: ya descargado'**
+  String get statusSkipped;
 
   /// No description provided for @statusFailed.
   ///
@@ -1885,6 +1939,102 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Restaurar'**
   String get restore;
+
+  /// No description provided for @resultReady.
+  ///
+  /// In es, this message translates to:
+  /// **'Archivo listo'**
+  String get resultReady;
+
+  /// No description provided for @openFile.
+  ///
+  /// In es, this message translates to:
+  /// **'Abrir archivo'**
+  String get openFile;
+
+  /// No description provided for @operationRemux.
+  ///
+  /// In es, this message translates to:
+  /// **'Cambiando el contenedor sin perder calidad...'**
+  String get operationRemux;
+
+  /// No description provided for @operationGif.
+  ///
+  /// In es, this message translates to:
+  /// **'Generando GIF optimizado...'**
+  String get operationGif;
+
+  /// No description provided for @operationNormalizeAudio.
+  ///
+  /// In es, this message translates to:
+  /// **'Normalizando volumen a -14 LUFS...'**
+  String get operationNormalizeAudio;
+
+  /// No description provided for @operationExtractAudio.
+  ///
+  /// In es, this message translates to:
+  /// **'Extrayendo la pista de audio...'**
+  String get operationExtractAudio;
+
+  /// No description provided for @operationFastTrim.
+  ///
+  /// In es, this message translates to:
+  /// **'Recortando rápidamente sin recodificar...'**
+  String get operationFastTrim;
+
+  /// No description provided for @operationExactTrim.
+  ///
+  /// In es, this message translates to:
+  /// **'Recortando con precisión fotograma a fotograma...'**
+  String get operationExactTrim;
+
+  /// No description provided for @operationVertical.
+  ///
+  /// In es, this message translates to:
+  /// **'Convirtiendo a formato vertical 9:16...'**
+  String get operationVertical;
+
+  /// No description provided for @operationVerify.
+  ///
+  /// In es, this message translates to:
+  /// **'Verificando la integridad del archivo...'**
+  String get operationVerify;
+
+  /// No description provided for @operationContactSheet.
+  ///
+  /// In es, this message translates to:
+  /// **'Generando la hoja de contactos...'**
+  String get operationContactSheet;
+
+  /// No description provided for @operationDetectSilences.
+  ///
+  /// In es, this message translates to:
+  /// **'Analizando intervalos de silencio...'**
+  String get operationDetectSilences;
+
+  /// No description provided for @operationRemoveSilences.
+  ///
+  /// In es, this message translates to:
+  /// **'Eliminando silencios del archivo...'**
+  String get operationRemoveSilences;
+
+  /// No description provided for @settingsSaveError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo guardar la configuración. Revisa los permisos de la carpeta de datos e inténtalo de nuevo.'**
+  String get settingsSaveError;
+
+  /// No description provided for @historySaveError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo guardar el historial de descargas. La cola actual sigue funcionando, pero podría no recuperarse al reiniciar.'**
+  String get historySaveError;
+
+  /// No description provided for @localPathHint.
+  ///
+  /// In es, this message translates to:
+  /// **'Pega la ruta de un archivo local (ej. C:\\\\Videos\\\\stream.mkv)...'**
+  String get localPathHint;
 }
 
 class _AppLocalizationsDelegate

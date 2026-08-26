@@ -1,18 +1,25 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
+import '../components/process_runner.dart';
 import 'download_history_storage.dart';
 import 'download_job.dart';
 import 'extractor_provider.dart';
 import 'ffprobe_verifier.dart';
 
 typedef ProcessTerminator = Future<void> Function(Process process, bool force);
+typedef OutputFileExists = bool Function(String path);
 
 class DownloadQueueService {
   final ExtractorProvider extractorProvider;
   final FfprobeVerifier? ffprobeVerifier;
   final DownloadHistoryStorage? historyStorage;
   final ProcessTerminator _processTerminator;
+  final ProcessRunner processRunner;
+  final OutputFileExists outputFileExists;
   String? ffmpegLocation;
   int maxConcurrentDownloads;
   Future<void> Function()? onOutdatedExtractorDetected;
@@ -22,6 +29,8 @@ class DownloadQueueService {
   final Map<String, Process> _processes = {};
   final StreamController<List<DownloadJob>> _jobsController =
       StreamController<List<DownloadJob>>.broadcast();
+  final StreamController<Object> _persistenceErrorsController =
+      StreamController<Object>.broadcast();
   Future<void>? _extractorRepairFuture;
   Object? lastHistoryPersistenceError;
   bool _isShuttingDown = false;
@@ -34,10 +43,13 @@ class DownloadQueueService {
     this.ffmpegLocation,
     this.maxConcurrentDownloads = 3,
     this.onOutdatedExtractorDetected,
+    this.processRunner = const SystemProcessRunner(),
+    this.outputFileExists = _systemOutputFileExists,
     ProcessTerminator? processTerminator,
   }) : _processTerminator = processTerminator ?? _terminateProcessTree;
 
   Stream<List<DownloadJob>> get jobsStream => _jobsController.stream;
+  Stream<Object> get persistenceErrors => _persistenceErrorsController.stream;
   List<DownloadJob> get jobs => List.unmodifiable(_jobs);
 
   int get activeJobsCount => _jobs.where((j) => j.status.isActive).length;
@@ -160,7 +172,7 @@ class DownloadQueueService {
     if (oldIndex < 0 ||
         oldIndex >= _jobs.length ||
         newIndex < 0 ||
-        newIndex >= _jobs.length) {
+        newIndex > _jobs.length) {
       return;
     }
     final item = _jobs.removeAt(oldIndex);
@@ -173,6 +185,7 @@ class DownloadQueueService {
     _jobs.removeWhere(
       (j) =>
           j.status == DownloadStatus.completed ||
+          j.status == DownloadStatus.skipped ||
           j.status == DownloadStatus.canceled,
     );
     _notify();
@@ -191,6 +204,9 @@ class DownloadQueueService {
         })
         .catchError((Object error) {
           lastHistoryPersistenceError = error;
+          if (!_persistenceErrorsController.isClosed) {
+            _persistenceErrorsController.add(error);
+          }
         });
   }
 
@@ -228,10 +244,59 @@ class DownloadQueueService {
         final idx = _jobs.indexWhere((j) => j.id == id);
         if (idx == -1) return;
 
-        if (updatedJob.status == DownloadStatus.completed) {
+        if (updatedJob.status == DownloadStatus.skipped) {
+          _jobs[idx] = updatedJob;
+          _cleanupJob(id);
+          _notify();
+          _saveHistory();
+          _processNext();
+        } else if (updatedJob.status == DownloadStatus.completed) {
+          if (!outputFileExists(updatedJob.outputPath)) {
+            _jobs[idx] = updatedJob.copyWith(
+              status: DownloadStatus.failed,
+              error: 'El motor terminó sin producir el archivo esperado. Puede haber sido omitido por el historial de duplicados.',
+            );
+            _cleanupJob(id);
+            _notify();
+            _saveHistory();
+            _processNext();
+            return;
+          }
+
+          if (updatedJob.burnSubtitles) {
+            _jobs[idx] = updatedJob.copyWith(
+              status: DownloadStatus.processing,
+              progress: 0,
+            );
+            _notify();
+            try {
+              await _burnDownloadedSubtitles(
+                updatedJob,
+                onProgress: (progress) {
+                  final progressIndex = _jobs.indexWhere((job) => job.id == id);
+                  if (progressIndex == -1) return;
+                  _jobs[progressIndex] = _jobs[progressIndex].copyWith(
+                    status: DownloadStatus.processing,
+                    progress: progress,
+                  );
+                  _notify();
+                },
+              );
+            } catch (error) {
+              _jobs[idx] = updatedJob.copyWith(
+                status: DownloadStatus.failed,
+                error: 'No se pudieron quemar los subtítulos: $error',
+              );
+              _cleanupJob(id);
+              _notify();
+              _saveHistory();
+              _processNext();
+              return;
+            }
+          }
+
           // Perform FFprobe verification if available
-          if (ffprobeVerifier != null &&
-              File(updatedJob.outputPath).existsSync()) {
+          if (ffprobeVerifier != null) {
             _jobs[idx] = updatedJob.copyWith(status: DownloadStatus.verifying);
             _notify();
 
@@ -321,10 +386,149 @@ class DownloadQueueService {
     );
   }
 
+  static bool _systemOutputFileExists(String path) => File(path).existsSync();
+
   void _cleanupJob(String id) {
     _subscriptions[id]?.cancel();
     _subscriptions.remove(id);
     _processes.remove(id);
+  }
+
+  Future<void> _burnDownloadedSubtitles(
+    DownloadJob job, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final output = File(job.outputPath);
+    final directory = output.parent;
+    final baseName = p.basenameWithoutExtension(output.path).toLowerCase();
+    final subtitleFiles = await directory
+        .list()
+        .where((entity) => entity is File)
+        .cast<File>()
+        .where((file) {
+          final name = p.basename(file.path).toLowerCase();
+          final extension = p.extension(name);
+          return name.startsWith('$baseName.') &&
+              const {'.srt', '.ass', '.ssa', '.vtt'}.contains(extension);
+        })
+        .toList();
+    if (subtitleFiles.isEmpty) {
+      throw StateError('No se encontró una pista de subtítulos descargada.');
+    }
+
+    final preferredLanguages = (job.subtitleLanguages ?? '')
+        .split(',')
+        .map((value) => value.replaceAll('.*', '').trim().toLowerCase())
+        .where((value) => value.isNotEmpty)
+        .toList();
+    subtitleFiles.sort((left, right) {
+      int priority(File file) {
+        final name = p.basename(file.path).toLowerCase();
+        final index = preferredLanguages.indexWhere(
+          (language) => name.contains('.$language.'),
+        );
+        return index < 0 ? preferredLanguages.length : index;
+      }
+
+      return priority(left).compareTo(priority(right));
+    });
+
+    final subtitle = subtitleFiles.first;
+    final extension = p.extension(output.path);
+    final temporary = File(
+      p.join(
+        directory.path,
+        '${p.basenameWithoutExtension(output.path)}.airdown_burn$extension',
+      ),
+    );
+    final backup = File('${output.path}.airdown_original');
+    if (await temporary.exists()) await temporary.delete();
+    if (await backup.exists()) await backup.delete();
+
+    final escapedSubtitle = subtitle.path
+        .replaceAll('\\', '/')
+        .replaceAll(':', r'\:')
+        .replaceAll("'", r"\'");
+    final ffmpegPath = p.join(ffmpegLocation!, 'ffmpeg.exe');
+    final process = await processRunner.start(ffmpegPath, [
+      '-y',
+      '-hide_banner',
+      '-progress',
+      'pipe:1',
+      '-stats_period',
+      '0.25',
+      '-nostats',
+      '-nostdin',
+      '-i',
+      output.path,
+      '-vf',
+      "subtitles=filename='$escapedSubtitle'",
+      '-c:v',
+      'libx264',
+      '-preset',
+      'fast',
+      '-crf',
+      '18',
+      '-c:a',
+      'copy',
+      temporary.path,
+    ]);
+    _processes[job.id] = process;
+    final duration = job.durationSeconds;
+    final stdoutFuture = process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach((line) {
+          if (duration == null || duration <= 0 || onProgress == null) return;
+          final separator = line.indexOf('=');
+          if (separator < 0) return;
+          final key = line.substring(0, separator);
+          final value = line.substring(separator + 1);
+          double? seconds;
+          if (key == 'out_time_us' || key == 'out_time_ms') {
+            seconds = (double.tryParse(value) ?? 0) / 1000000;
+          } else if (key == 'out_time') {
+            final parts = value.split(':');
+            if (parts.length == 3) {
+              seconds =
+                  (double.tryParse(parts[0]) ?? 0) * 3600 +
+                  (double.tryParse(parts[1]) ?? 0) * 60 +
+                  (double.tryParse(parts[2]) ?? 0);
+            }
+          }
+          if (seconds != null) {
+            onProgress((seconds / duration).clamp(0.0, 0.99));
+          }
+        });
+    final stderrFuture = process.stderr
+        .transform(systemEncoding.decoder)
+        .join();
+    final exitCode = await process.exitCode;
+    await stdoutFuture;
+    final stderr = await stderrFuture;
+    _processes.remove(job.id);
+    if (exitCode != 0 || !await temporary.exists()) {
+      if (await temporary.exists()) await temporary.delete();
+      throw StateError(
+        stderr.trim().isEmpty
+            ? 'FFmpeg no generó el archivo final.'
+            : stderr.trim(),
+      );
+    }
+
+    await output.rename(backup.path);
+    try {
+      await temporary.rename(output.path);
+      await backup.delete();
+      for (final file in subtitleFiles) {
+        if (await file.exists()) await file.delete();
+      }
+    } catch (_) {
+      if (!await output.exists() && await backup.exists()) {
+        await backup.rename(output.path);
+      }
+      rethrow;
+    }
   }
 
   Future<void> _stopProcessGracefully(
@@ -397,9 +601,7 @@ class DownloadQueueService {
       if (job.status.isActive || job.status == DownloadStatus.queued) {
         _jobs[index] = job.copyWith(
           status: DownloadStatus.paused,
-          error: pauseJobs
-              ? 'Pausado al cerrar AirDown. Puedes reanudar esta descarga.'
-              : 'AirDown se cerró durante la descarga. Puedes reanudarla.',
+          clearError: true,
         );
       }
     }
@@ -480,5 +682,6 @@ class DownloadQueueService {
     if (_isDisposed) return;
     _isDisposed = true;
     _jobsController.close();
+    _persistenceErrorsController.close();
   }
 }

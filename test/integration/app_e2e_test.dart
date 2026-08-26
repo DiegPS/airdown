@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:airdown/core/components/component_manager.dart';
 import 'package:airdown/core/components/component_models.dart';
+import 'package:airdown/core/components/process_runner.dart';
 import 'package:airdown/core/downloader/download_job.dart';
 import 'package:airdown/core/downloader/download_queue_service.dart';
 import 'package:airdown/core/downloader/extractor_provider.dart';
@@ -34,6 +35,7 @@ void main() {
     realQueueService = DownloadQueueService(
       extractorProvider: mockExtractor,
       maxConcurrentDownloads: 3,
+      outputFileExists: (_) => true,
     );
 
     // Component manager stubs
@@ -49,6 +51,9 @@ void main() {
     ).thenReturn('C:/AirDown/components/bin.exe');
     when(() => mockComponentManager.checkMissingRequirements(any()))
         .thenAnswer((_) async => []);
+    when(() => mockExtractor.cancelInspection()).thenAnswer((_) async {});
+    when(() => mockComponentManager.processRunner)
+        .thenReturn(const SystemProcessRunner());
   });
 
   tearDown(() {

@@ -14,6 +14,7 @@ class JobTile extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onRemove;
   final VoidCallback onOpenFolder;
+  final VoidCallback? onOpenFile;
   final VoidCallback? onOpenInTools;
 
   const JobTile({
@@ -25,6 +26,7 @@ class JobTile extends StatelessWidget {
     required this.onRetry,
     required this.onRemove,
     required this.onOpenFolder,
+    this.onOpenFile,
     this.onOpenInTools,
   });
 
@@ -38,6 +40,8 @@ class JobTile extends StatelessWidget {
         return AirDownTheme.of(context).accentWarning;
       case DownloadStatus.completed:
         return AirDownTheme.of(context).accentSuccess;
+      case DownloadStatus.skipped:
+        return AirDownTheme.of(context).accentWarning;
       case DownloadStatus.failed:
         return AirDownTheme.of(context).accentError;
       case DownloadStatus.paused:
@@ -195,6 +199,7 @@ class JobTile extends StatelessWidget {
                         DownloadStatus.processing => l10n.statusProcessing,
                         DownloadStatus.verifying => l10n.statusVerifying,
                         DownloadStatus.completed => l10n.statusCompleted,
+                        DownloadStatus.skipped => l10n.statusSkipped,
                         DownloadStatus.failed => l10n.statusFailed,
                         DownloadStatus.paused => l10n.statusPaused,
                         DownloadStatus.canceled => l10n.statusCanceled,
@@ -343,7 +348,8 @@ class JobTile extends StatelessWidget {
                       color: AirDownTheme.of(context).accentError,
                       onPressed: onCancel,
                     ),
-                  ] else if (job.status == DownloadStatus.failed) ...[
+                  ] else if (job.status == DownloadStatus.failed ||
+                      job.status == DownloadStatus.skipped) ...[
                     _buildIconButton(
                       context,
                       icon: Icons.refresh_rounded,
@@ -359,6 +365,14 @@ class JobTile extends StatelessWidget {
                       onPressed: onRemove,
                     ),
                   ] else if (job.status == DownloadStatus.completed) ...[
+                    if (onOpenFile != null)
+                      _buildIconButton(
+                        context,
+                        icon: Icons.play_arrow_rounded,
+                        tooltip: l10n.openFile,
+                        color: AirDownTheme.of(context).accentSuccess,
+                        onPressed: onOpenFile!,
+                      ),
                     if (onOpenInTools != null)
                       _buildIconButton(
                         context,

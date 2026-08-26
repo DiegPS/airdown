@@ -102,6 +102,13 @@ class ComponentCubit extends Cubit<ComponentState> {
            hardwareCapabilityDetector ?? const HardwareCapabilityDetector(),
        super(ComponentState.initial());
 
+  Future<void> initialize({bool checkUpdates = true}) async {
+    await loadComponents();
+    if (checkUpdates && !isClosed) {
+      await checkForUpdates(silent: true);
+    }
+  }
+
   Future<void> loadComponents({
     Set<ComponentType> clearUpdateStateFor = const {},
   }) async {
@@ -211,7 +218,7 @@ class ComponentCubit extends Cubit<ComponentState> {
     }
   }
 
-  Future<void> checkForUpdates() async {
+  Future<void> checkForUpdates({bool silent = false}) async {
     emit(state.copyWith(isCheckingUpdates: true, clearError: true));
     final updated = Map<ComponentType, ComponentInfo>.from(state.components);
     final failures = <String>[];
@@ -238,10 +245,10 @@ class ComponentCubit extends Cubit<ComponentState> {
       state.copyWith(
         components: updated,
         isCheckingUpdates: false,
-        error: failures.isEmpty
+        error: failures.isEmpty || silent
             ? null
             : 'Algunas versiones no se pudieron consultar: ${failures.join(' | ')}',
-        clearError: failures.isEmpty,
+        clearError: failures.isEmpty || silent,
       ),
     );
   }

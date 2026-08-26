@@ -15,6 +15,8 @@ class YtDlpProvider implements ExtractorProvider {
   final ErrorInterpreter errorInterpreter;
   final PresetEngine presetEngine;
   String? denoLocation;
+  Process? _inspectionProcess;
+  bool _inspectionCancelled = false;
 
   YtDlpProvider({
     required this.ytDlpExecutablePath,
@@ -26,6 +28,8 @@ class YtDlpProvider implements ExtractorProvider {
 
   @override
   Future<MediaInfo> fetchMediaInfo(String url) async {
+    await cancelInspection();
+    _inspectionCancelled = false;
     final List<String> args = [
       '--dump-single-json',
       '--flat-playlist',
@@ -40,18 +44,25 @@ class YtDlpProvider implements ExtractorProvider {
 
     args.add(url);
 
-    final result = await processRunner.run(ytDlpExecutablePath, args);
+    final process = await processRunner.start(ytDlpExecutablePath, args);
+    _inspectionProcess = process;
+    final outputFuture = process.stdout.transform(utf8.decoder).join();
+    final errorFuture = process.stderr.transform(utf8.decoder).join();
+    final exitCode = await process.exitCode;
+    final output = await outputFuture;
+    final error = await errorFuture;
+    if (identical(_inspectionProcess, process)) _inspectionProcess = null;
 
-    if (result.exitCode != 0) {
-      throw errorInterpreter.interpret(
-        result.stderr.toString(),
-        exitCode: result.exitCode,
-      );
+    if (_inspectionCancelled) {
+      throw const InspectionCancelledException();
+    }
+
+    if (exitCode != 0) {
+      throw errorInterpreter.interpret(error, exitCode: exitCode);
     }
 
     try {
-      final data =
-          jsonDecode(result.stdout.toString().trim()) as Map<String, dynamic>;
+      final data = jsonDecode(output.trim()) as Map<String, dynamic>;
       return MediaInfo.fromJson(data);
     } catch (e) {
       if (e is DownloadException) rethrow;
@@ -61,6 +72,22 @@ class YtDlpProvider implements ExtractorProvider {
         userFriendlyMessage: 'Error al interpretar los metadatos del video.',
       );
     }
+  }
+
+  @override
+  Future<void> cancelInspection() async {
+    final process = _inspectionProcess;
+    if (process == null) return;
+    _inspectionCancelled = true;
+    _inspectionProcess = null;
+    try {
+      process.kill(ProcessSignal.sigterm);
+      await process.exitCode.timeout(const Duration(milliseconds: 700));
+    } on TimeoutException {
+      try {
+        process.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+    } catch (_) {}
   }
 
   @override
@@ -133,7 +160,13 @@ class YtDlpProvider implements ExtractorProvider {
         .transform(utf8.decoder)
         .transform(const LineSplitter());
 
+    var skippedByArchive = false;
     await for (final line in stdoutLines) {
+      final lowerLine = line.toLowerCase();
+      if (lowerLine.contains('already been recorded in the archive') ||
+          lowerLine.contains('has already been downloaded')) {
+        skippedByArchive = true;
+      }
       // Check for processing keywords
       if (line.contains('[Merger]') ||
           line.contains('[ExtractAudio]') ||
@@ -185,7 +218,9 @@ class YtDlpProvider implements ExtractorProvider {
     final exitCode = await process.exitCode;
     if (exitCode == 0) {
       yield currentJob.copyWith(
-        status: DownloadStatus.completed,
+        status: skippedByArchive
+            ? DownloadStatus.skipped
+            : DownloadStatus.completed,
         progress: 1.0,
       );
     } else {

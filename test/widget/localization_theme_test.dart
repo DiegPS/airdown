@@ -38,4 +38,19 @@ void main() {
     expect(find.text('Queue'), findsOneWidget);
     expect(find.text('Components'), findsOneWidget);
   });
+
+  test('light slider keeps inactive marks visible on white cards', () {
+    final slider = AirDownTheme.lightTheme.sliderTheme;
+
+    expect(
+      slider.inactiveTrackColor,
+      AirDownTheme.lightPalette.cardDarkElevated,
+    );
+    expect(
+      slider.inactiveTickMarkColor,
+      AirDownTheme.lightPalette.borderHighlight,
+    );
+    expect(slider.activeTickMarkColor, Colors.white);
+    expect(slider.thumbColor, AirDownTheme.lightPalette.accentTeal);
+  });
 }

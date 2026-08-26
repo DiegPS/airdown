@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:airdown/core/components/component_manager.dart';
 import 'package:airdown/core/components/component_models.dart';
+import 'package:airdown/core/components/process_runner.dart';
 import 'package:airdown/core/downloader/download_queue_service.dart';
 import 'package:airdown/core/downloader/extractor_provider.dart';
 import 'package:airdown/main.dart';
@@ -38,7 +39,11 @@ void main() {
       ),
     ).thenReturn('C:/ffmpeg.exe');
     when(() => mockQueue.jobsStream).thenAnswer((_) => const Stream.empty());
+    when(() => mockQueue.persistenceErrors)
+        .thenAnswer((_) => const Stream.empty());
     when(() => mockQueue.jobs).thenReturn([]);
+    when(() => mockExt.cancelInspection()).thenAnswer((_) async {});
+    when(() => mockComp.processRunner).thenReturn(const SystemProcessRunner());
 
     await tester.pumpWidget(
       AirDownApp(

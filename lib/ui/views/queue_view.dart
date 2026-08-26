@@ -35,9 +35,25 @@ class _QueueViewState extends State<QueueView> {
     }
   }
 
+  Future<void> _openFile(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) return;
+    final uri = Uri.file(file.path, windows: Platform.isWindows);
+    if (await canLaunchUrl(uri)) await launchUrl(uri);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<DownloadCubit, DownloadState>(
+    return BlocConsumer<DownloadCubit, DownloadState>(
+      listenWhen: (previous, current) =>
+          previous.historySaveFailureCount != current.historySaveFailureCount,
+      listener: (context, state) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).historySaveError),
+          ),
+        );
+      },
       builder: (context, state) {
         final downloadCubit = context.read<DownloadCubit>();
         final l10n = AppLocalizations.of(context);
@@ -51,7 +67,8 @@ class _QueueViewState extends State<QueueView> {
                   j.status == DownloadStatus.queued ||
                   j.status == DownloadStatus.paused;
             case QueueFilter.completed:
-              return j.status == DownloadStatus.completed;
+              return j.status == DownloadStatus.completed ||
+                  j.status == DownloadStatus.skipped;
             case QueueFilter.failed:
               return j.status == DownloadStatus.failed;
           }
@@ -116,7 +133,16 @@ class _QueueViewState extends State<QueueView> {
                   final isSelected = _filter == f;
                   int count = 0;
                   if (f == QueueFilter.all) count = state.jobs.length;
-                  if (f == QueueFilter.active) count = state.activeCount;
+                  if (f == QueueFilter.active) {
+                    count = state.jobs
+                        .where(
+                          (job) =>
+                              job.status.isActive ||
+                              job.status == DownloadStatus.queued ||
+                              job.status == DownloadStatus.paused,
+                        )
+                        .length;
+                  }
                   if (f == QueueFilter.completed) count = state.completedCount;
                   if (f == QueueFilter.failed) {
                     count = state.jobs
@@ -253,28 +279,68 @@ class _QueueViewState extends State<QueueView> {
                           ],
                         ),
                       )
-                    : ListView.builder(
-                        itemCount: filteredJobs.length,
-                        itemBuilder: (context, index) {
-                          final job = filteredJobs[index];
-                          return JobTile(
-                            job: job,
-                            onPause: () => downloadCubit.pauseJob(job.id),
-                            onResume: () => downloadCubit.resumeJob(job.id),
-                            onCancel: () => downloadCubit.cancelJob(job.id),
-                            onRetry: () => downloadCubit.retryJob(job.id),
-                            onRemove: () => downloadCubit.removeJob(job.id),
-                            onOpenFolder: () =>
-                                _openFileLocation(job.outputPath),
-                            onOpenInTools: () {
-                              context.read<ToolsCubit>().selectAndAnalyzeFile(
-                                job.outputPath,
-                              );
-                              widget.onNavigateToTools?.call(job.outputPath);
-                            },
-                          );
-                        },
-                      ),
+                    : (_filter == QueueFilter.all
+                          ? ReorderableListView.builder(
+                              itemCount: filteredJobs.length,
+                              onReorderItem:
+                                  downloadCubit.queueService.reorderJobs,
+                              buildDefaultDragHandles: true,
+                              itemBuilder: (context, index) {
+                                final job = filteredJobs[index];
+                                return JobTile(
+                                  key: ValueKey(job.id),
+                                  job: job,
+                                  onPause: () => downloadCubit.pauseJob(job.id),
+                                  onResume: () =>
+                                      downloadCubit.resumeJob(job.id),
+                                  onCancel: () =>
+                                      downloadCubit.cancelJob(job.id),
+                                  onRetry: () => downloadCubit.retryJob(job.id),
+                                  onRemove: () =>
+                                      downloadCubit.removeJob(job.id),
+                                  onOpenFolder: () =>
+                                      _openFileLocation(job.outputPath),
+                                  onOpenFile: () => _openFile(job.outputPath),
+                                  onOpenInTools: () {
+                                    context
+                                        .read<ToolsCubit>()
+                                        .selectAndAnalyzeFile(job.outputPath);
+                                    widget.onNavigateToTools?.call(
+                                      job.outputPath,
+                                    );
+                                  },
+                                );
+                              },
+                            )
+                          : ListView.builder(
+                              itemCount: filteredJobs.length,
+                              itemBuilder: (context, index) {
+                                final job = filteredJobs[index];
+                                return JobTile(
+                                  key: ValueKey(job.id),
+                                  job: job,
+                                  onPause: () => downloadCubit.pauseJob(job.id),
+                                  onResume: () =>
+                                      downloadCubit.resumeJob(job.id),
+                                  onCancel: () =>
+                                      downloadCubit.cancelJob(job.id),
+                                  onRetry: () => downloadCubit.retryJob(job.id),
+                                  onRemove: () =>
+                                      downloadCubit.removeJob(job.id),
+                                  onOpenFolder: () =>
+                                      _openFileLocation(job.outputPath),
+                                  onOpenFile: () => _openFile(job.outputPath),
+                                  onOpenInTools: () {
+                                    context
+                                        .read<ToolsCubit>()
+                                        .selectAndAnalyzeFile(job.outputPath);
+                                    widget.onNavigateToTools?.call(
+                                      job.outputPath,
+                                    );
+                                  },
+                                );
+                              },
+                            )),
               ),
             ],
           ),

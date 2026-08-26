@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path/path.dart' as p;
@@ -7,12 +9,31 @@ import '../core/components/component_models.dart';
 import '../core/tools/media_analysis_model.dart';
 import '../core/tools/media_tools_service.dart';
 
+enum MediaOperationType {
+  remux,
+  gif,
+  normalizeAudio,
+  extractAudio,
+  fastTrim,
+  exactTrim,
+  vertical,
+  verify,
+  contactSheet,
+  detectSilences,
+  removeSilences,
+}
+
 class ToolsState extends Equatable {
   final String? selectedFilePath;
   final MediaFileAnalysis? analysis;
   final bool isAnalyzing;
   final bool isProcessing;
-  final String? activeOperation;
+  final MediaOperationType? activeOperation;
+  final double operationProgress;
+  final double processedSeconds;
+  final String? operationSpeed;
+  final String? activeEncoder;
+  final bool activeEncoderUsesGpu;
   final String? lastResultPath;
   final String? error;
   final List<ComponentType> missingComponents;
@@ -23,6 +44,11 @@ class ToolsState extends Equatable {
     this.isAnalyzing = false,
     this.isProcessing = false,
     this.activeOperation,
+    this.operationProgress = 0,
+    this.processedSeconds = 0,
+    this.operationSpeed,
+    this.activeEncoder,
+    this.activeEncoderUsesGpu = false,
     this.lastResultPath,
     this.error,
     this.missingComponents = const [],
@@ -33,13 +59,19 @@ class ToolsState extends Equatable {
     MediaFileAnalysis? analysis,
     bool? isAnalyzing,
     bool? isProcessing,
-    String? activeOperation,
+    MediaOperationType? activeOperation,
+    double? operationProgress,
+    double? processedSeconds,
+    String? operationSpeed,
+    String? activeEncoder,
+    bool? activeEncoderUsesGpu,
     String? lastResultPath,
     String? error,
     List<ComponentType>? missingComponents,
     bool clearSelectedFile = false,
     bool clearAnalysis = false,
     bool clearOperation = false,
+    bool clearTelemetry = false,
     bool clearResult = false,
     bool clearError = false,
     bool clearMissingComponents = false,
@@ -54,6 +86,21 @@ class ToolsState extends Equatable {
       activeOperation: clearOperation
           ? null
           : (activeOperation ?? this.activeOperation),
+      operationProgress: clearTelemetry
+          ? 0
+          : (operationProgress ?? this.operationProgress),
+      processedSeconds: clearTelemetry
+          ? 0
+          : (processedSeconds ?? this.processedSeconds),
+      operationSpeed: clearTelemetry
+          ? null
+          : (operationSpeed ?? this.operationSpeed),
+      activeEncoder: clearTelemetry
+          ? null
+          : (activeEncoder ?? this.activeEncoder),
+      activeEncoderUsesGpu: clearTelemetry
+          ? false
+          : (activeEncoderUsesGpu ?? this.activeEncoderUsesGpu),
       lastResultPath: clearResult
           ? null
           : (lastResultPath ?? this.lastResultPath),
@@ -71,6 +118,11 @@ class ToolsState extends Equatable {
     isAnalyzing,
     isProcessing,
     activeOperation,
+    operationProgress,
+    processedSeconds,
+    operationSpeed,
+    activeEncoder,
+    activeEncoderUsesGpu,
     lastResultPath,
     error,
     missingComponents,
@@ -83,6 +135,97 @@ class ToolsCubit extends Cubit<ToolsState> {
 
   ToolsCubit({required this.mediaToolsService, this.componentManager})
     : super(const ToolsState());
+
+  void _beginOperation(MediaOperationType operation) {
+    if (state.isProcessing) {
+      throw StateError('Ya hay una operación multimedia en ejecución.');
+    }
+    emit(
+      state.copyWith(
+        isProcessing: true,
+        activeOperation: operation,
+        clearError: true,
+        clearResult: true,
+        clearTelemetry: true,
+      ),
+    );
+  }
+
+  void _onProgress(MediaOperationProgress progress) {
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        operationProgress: progress.fraction,
+        processedSeconds: progress.processedSeconds,
+        operationSpeed: progress.speed,
+      ),
+    );
+  }
+
+  void _onEncoderChanged(String encoder, bool usesGpu) {
+    if (isClosed) return;
+    emit(state.copyWith(activeEncoder: encoder, activeEncoderUsesGpu: usesGpu));
+  }
+
+  void _completeOperation({String? resultPath}) {
+    emit(
+      state.copyWith(
+        isProcessing: false,
+        operationProgress: 1,
+        lastResultPath: resultPath,
+        clearOperation: true,
+      ),
+    );
+  }
+
+  void _failOperation(String label, Object error) {
+    final cancelled = error is MediaOperationCancelledException;
+    emit(
+      state.copyWith(
+        isProcessing: false,
+        error: cancelled ? 'Operación cancelada.' : '$label: $error',
+        clearOperation: true,
+        clearTelemetry: true,
+      ),
+    );
+  }
+
+  Future<void> cancelActiveOperation() =>
+      mediaToolsService.cancelActiveOperation();
+
+  double? _trimDuration(String start, String end) {
+    double? parse(String value) {
+      final parts = value.trim().split(':');
+      if (parts.isEmpty || parts.length > 3) return null;
+      var multiplier = 1.0;
+      var total = 0.0;
+      for (final part in parts.reversed) {
+        final number = double.tryParse(part);
+        if (number == null) return null;
+        total += number * multiplier;
+        multiplier *= 60;
+      }
+      return total;
+    }
+
+    final from = parse(start);
+    final to = parse(end);
+    if (from == null || to == null || to <= from) return null;
+    return to - from;
+  }
+
+  Future<String> _nextAvailableOutputPath(String desiredPath) async {
+    if (!await File(desiredPath).exists()) return desiredPath;
+    final directory = p.dirname(desiredPath);
+    final base = p.basenameWithoutExtension(desiredPath);
+    final extension = p.extension(desiredPath);
+    var suffix = 2;
+    while (true) {
+      final candidate = p.join(directory, '$base ($suffix)$extension');
+      if (!await File(candidate).exists()) return candidate;
+      suffix++;
+    }
+  }
 
   Future<void> selectAndAnalyzeFile(String filePath) async {
     final missing =
@@ -140,36 +283,22 @@ class ToolsCubit extends Cubit<ToolsState> {
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_remux.$targetExtension');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Remux Instantáneo ($targetExtension)',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_remux.$targetExtension'),
     );
+
+    _beginOperation(MediaOperationType.remux);
 
     try {
       await mediaToolsService.remuxMedia(
         inputPath: inPath,
         outputPath: outPath,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error en Remux: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error en Remux', e);
     }
   }
 
@@ -183,15 +312,11 @@ class ToolsCubit extends Cubit<ToolsState> {
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_clip.gif');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Generando GIF optimizado...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_clip.gif'),
     );
+
+    _beginOperation(MediaOperationType.gif);
 
     try {
       await mediaToolsService.createGif(
@@ -201,22 +326,12 @@ class ToolsCubit extends Cubit<ToolsState> {
         duration: duration,
         fps: fps,
         width: width,
+        sourceDurationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al crear GIF: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al crear GIF', e);
     }
   }
 
@@ -226,36 +341,22 @@ class ToolsCubit extends Cubit<ToolsState> {
     final dir = p.dirname(inPath);
     final ext = p.extension(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_normalized$ext');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Normalizando volumen (EBU R128)...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_normalized$ext'),
     );
+
+    _beginOperation(MediaOperationType.normalizeAudio);
 
     try {
       await mediaToolsService.normalizeAudio(
         inputPath: inPath,
         outputPath: outPath,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al normalizar audio: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al normalizar audio', e);
     }
   }
 
@@ -264,37 +365,23 @@ class ToolsCubit extends Cubit<ToolsState> {
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_audio.$format');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Extrayendo audio ($format 320k)...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_audio.$format'),
     );
+
+    _beginOperation(MediaOperationType.extractAudio);
 
     try {
       await mediaToolsService.extractAudio(
         inputPath: inPath,
         outputPath: outPath,
         format: format,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al extraer audio: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al extraer audio', e);
     }
   }
 
@@ -308,16 +395,15 @@ class ToolsCubit extends Cubit<ToolsState> {
     final dir = p.dirname(inPath);
     final ext = p.extension(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_trim$ext');
+    final outputExtension = exactReencode ? '.mp4' : ext;
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_trim$outputExtension'),
+    );
 
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: exactReencode
-            ? 'Recortando con precisión frame-perfect...'
-            : 'Recortando rápidamente (-c copy)...',
-        clearError: true,
-      ),
+    _beginOperation(
+      exactReencode
+          ? MediaOperationType.exactTrim
+          : MediaOperationType.fastTrim,
     );
 
     try {
@@ -327,22 +413,15 @@ class ToolsCubit extends Cubit<ToolsState> {
         startTime: startTime,
         endTime: endTime,
         exactReencode: exactReencode,
+        durationSeconds:
+            _trimDuration(startTime, endTime) ??
+            state.analysis?.durationSeconds,
+        onProgress: _onProgress,
+        onEncoderChanged: _onEncoderChanged,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al recortar: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al recortar', e);
     }
   }
 
@@ -351,37 +430,24 @@ class ToolsCubit extends Cubit<ToolsState> {
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_9x16.mp4');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Convirtiendo a formato vertical 9:16 ($mode)...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_9x16.mp4'),
     );
+
+    _beginOperation(MediaOperationType.vertical);
 
     try {
       await mediaToolsService.convertToVertical916(
         inputPath: inPath,
         outputPath: outPath,
         mode: mode,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
+        onEncoderChanged: _onEncoderChanged,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al convertir a 9:16: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al convertir a 9:16', e);
     }
   }
 
@@ -389,35 +455,25 @@ class ToolsCubit extends Cubit<ToolsState> {
     if (state.selectedFilePath == null) return null;
     final inPath = state.selectedFilePath!;
 
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Verificando integridad del archivo con FFmpeg...',
-        clearError: true,
-      ),
-    );
+    _beginOperation(MediaOperationType.verify);
 
     try {
-      final isValid = await mediaToolsService.verifyIntegrity(inPath);
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          clearOperation: true,
-          error: isValid
-              ? null
-              : 'Se detectaron posibles errores o corrupción en el archivo.',
-          lastResultPath: isValid ? inPath : null,
-        ),
+      final isValid = await mediaToolsService.verifyIntegrity(
+        inPath,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
+      if (isValid) {
+        _completeOperation(resultPath: inPath);
+      } else {
+        _failOperation(
+          'Verificación fallida',
+          'Se detectaron posibles errores o corrupción en el archivo.',
+        );
+      }
       return isValid;
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al verificar archivo: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al verificar archivo', e);
       return false;
     }
   }
@@ -430,15 +486,11 @@ class ToolsCubit extends Cubit<ToolsState> {
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_sheet_${columns}x$rows.jpg');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Generando hoja de contactos (${columns}x$rows)...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_sheet_${columns}x$rows.jpg'),
     );
+
+    _beginOperation(MediaOperationType.contactSheet);
 
     try {
       await mediaToolsService.generateContactSheet(
@@ -446,22 +498,12 @@ class ToolsCubit extends Cubit<ToolsState> {
         outputPath: outPath,
         columns: columns,
         rows: rows,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al generar miniaturas: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al generar miniaturas', e);
     }
   }
 
@@ -472,30 +514,20 @@ class ToolsCubit extends Cubit<ToolsState> {
     if (state.selectedFilePath == null) return null;
     final inPath = state.selectedFilePath!;
 
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation: 'Analizando intervalos de silencio con FFmpeg...',
-        clearError: true,
-      ),
-    );
+    _beginOperation(MediaOperationType.detectSilences);
 
     try {
       final res = await mediaToolsService.detectSilences(
         inputPath: inPath,
         noiseDb: noiseDb,
         minDurationSec: minDurationSec,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(state.copyWith(isProcessing: false, clearOperation: true));
+      _completeOperation();
       return res;
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al detectar silencios: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al detectar silencios', e);
       return null;
     }
   }
@@ -509,16 +541,11 @@ class ToolsCubit extends Cubit<ToolsState> {
     final dir = p.dirname(inPath);
     final ext = p.extension(inPath);
     final base = p.basenameWithoutExtension(inPath);
-    final outPath = p.join(dir, '${base}_no_silence$ext');
-
-    emit(
-      state.copyWith(
-        isProcessing: true,
-        activeOperation:
-            'Eliminando silencios del archivo (-af silenceremove)...',
-        clearError: true,
-      ),
+    final outPath = await _nextAvailableOutputPath(
+      p.join(dir, '${base}_no_silence$ext'),
     );
+
+    _beginOperation(MediaOperationType.removeSilences);
 
     try {
       await mediaToolsService.removeSilences(
@@ -526,26 +553,23 @@ class ToolsCubit extends Cubit<ToolsState> {
         outputPath: outPath,
         noiseDb: noiseDb,
         minDurationSec: minDurationSec,
+        durationSeconds: state.analysis?.durationSeconds,
+        onProgress: _onProgress,
       );
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          lastResultPath: outPath,
-          clearOperation: true,
-        ),
-      );
+      _completeOperation(resultPath: outPath);
     } catch (e) {
-      emit(
-        state.copyWith(
-          isProcessing: false,
-          error: 'Error al eliminar silencios: $e',
-          clearOperation: true,
-        ),
-      );
+      _failOperation('Error al eliminar silencios', e);
     }
   }
 
   void clearSelection() {
+    if (state.isProcessing) return;
     emit(const ToolsState());
+  }
+
+  @override
+  Future<void> close() async {
+    await mediaToolsService.shutdown();
+    return super.close();
   }
 }

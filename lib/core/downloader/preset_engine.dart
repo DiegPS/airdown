@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:path/path.dart' as p;
 
 import '../components/component_models.dart';
 
@@ -295,11 +296,22 @@ class PresetEngine {
       formatStr = buildFormatSelector(preset);
     }
 
+    final outputArguments = concatPlaylist
+        ? <String>[
+            '-o',
+            p.join(
+              p.dirname(outputPath),
+              '.airdown_concat_%(playlist_index)03d_%(id)s.%(ext)s',
+            ),
+            '-o',
+            'pl_video:$outputPath',
+          ]
+        : <String>['-o', outputPath];
+
     final List<String> args = [
       '-f',
       formatStr,
-      '-o',
-      outputPath,
+      ...outputArguments,
       if (!concatPlaylist && playlistItems == null) '--no-playlist',
       '--newline',
       '--progress-template',
@@ -343,7 +355,7 @@ class PresetEngine {
     }
 
     if (concatPlaylist) {
-      args.add('--concat-playlist');
+      args.addAll(['--concat-playlist', 'always']);
     }
 
     if (embedMetadata) {
@@ -358,6 +370,8 @@ class PresetEngine {
       args.addAll(['--write-subs', '--write-auto-subs']);
       if (embedSubtitles && !burnSubtitles) {
         args.add('--embed-subs');
+      } else if (burnSubtitles) {
+        args.addAll(['--sub-format', 'srt/best', '--convert-subs', 'srt']);
       }
       if (subtitleLanguages != null && subtitleLanguages.isNotEmpty) {
         args.addAll(['--sub-langs', subtitleLanguages]);

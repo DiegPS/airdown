@@ -138,6 +138,9 @@ void main() {
       expect(args, contains('--download-archive'));
       expect(args, contains('C:/Downloads/.archive.txt'));
       expect(args, contains('--concat-playlist'));
+      final concatIndex = args.indexOf('--concat-playlist');
+      expect(args[concatIndex + 1], 'always');
+      expect(args, contains('pl_video:C:/Downloads/video.mp4'));
       expect(args, contains('137+140'));
       expect(args.contains('--no-playlist'), isFalse);
     });

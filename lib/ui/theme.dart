@@ -284,6 +284,17 @@ class AirDownTheme {
           ),
         ),
       ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: palette.accentTeal,
+        inactiveTrackColor: palette.cardDarkElevated,
+        activeTickMarkColor: Colors.white,
+        inactiveTickMarkColor: palette.borderHighlight,
+        thumbColor: brightness == Brightness.light
+            ? palette.accentTeal
+            : Colors.white,
+        overlayColor: palette.accentTeal.withAlpha(40),
+        tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2),
+      ),
     );
   }
 }

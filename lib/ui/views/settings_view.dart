@@ -15,219 +15,390 @@ class SettingsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ComponentCubit, ComponentState>(
-      builder: (context, componentState) {
-        final componentCubit = context.read<ComponentCubit>();
-        final settingsCubit = context.watch<SettingsCubit>();
-        final settingsState = settingsCubit.state;
-        final l10n = AppLocalizations.of(context);
+    return BlocConsumer<SettingsCubit, SettingsState>(
+      listenWhen: (previous, current) =>
+          previous.persistenceError != current.persistenceError &&
+          current.persistenceError != null,
+      listener: (context, state) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).settingsSaveError),
+          ),
+        );
+      },
+      builder: (context, _) => BlocBuilder<ComponentCubit, ComponentState>(
+        builder: (context, componentState) {
+          final componentCubit = context.read<ComponentCubit>();
+          final settingsCubit = context.watch<SettingsCubit>();
+          final settingsState = settingsCubit.state;
+          final l10n = AppLocalizations.of(context);
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Text(
-                l10n.settingsTitle,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: AirDownTheme.of(context).textPrimary,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                l10n.settingsDescription,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  color: AirDownTheme.of(context).textSecondary,
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              Text(
-                l10n.appearanceAndLanguage,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AirDownTheme.of(context).textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                l10n.appearanceAndLanguageDescription,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  color: AirDownTheme.of(context).textMuted,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).cardDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).borderSubtle,
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Text(
+                  l10n.settingsTitle,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: AirDownTheme.of(context).textPrimary,
+                    letterSpacing: -0.5,
                   ),
                 ),
-                child: Column(
-                  children: [
-                    _AppearanceSettingRow(
-                      icon: Icons.translate_rounded,
-                      title: l10n.appLanguage,
-                      description: l10n.appearanceLanguageRowDescription,
-                      control: _SettingsDropdown<AppLanguage>(
-                        value: settingsState.language,
-                        items: [
-                          DropdownMenuItem(
-                            value: AppLanguage.es,
-                            child: Text(l10n.spanish, softWrap: false),
-                          ),
-                          DropdownMenuItem(
-                            value: AppLanguage.en,
-                            child: Text(l10n.english, softWrap: false),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) settingsCubit.setLanguage(value);
-                        },
-                      ),
-                    ),
-                    Divider(
-                      height: 24,
+                const SizedBox(height: 3),
+                Text(
+                  l10n.settingsDescription,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AirDownTheme.of(context).textSecondary,
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                Text(
+                  l10n.appearanceAndLanguage,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AirDownTheme.of(context).textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  l10n.appearanceAndLanguageDescription,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AirDownTheme.of(context).textMuted,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AirDownTheme.of(context).cardDark,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
                       color: AirDownTheme.of(context).borderSubtle,
                     ),
-                    _AppearanceSettingRow(
-                      icon: Icons.palette_outlined,
-                      title: l10n.theme,
-                      description: switch (settingsState.themePreference) {
-                        AppThemePreference.system =>
-                          l10n.themeSystemDescription,
-                        AppThemePreference.dark => l10n.themeDarkDescription,
-                        AppThemePreference.light => l10n.themeLightDescription,
-                      },
-                      control: _SettingsDropdown<AppThemePreference>(
-                        value: settingsState.themePreference,
-                        items: [
-                          DropdownMenuItem(
-                            value: AppThemePreference.system,
-                            child: Text(l10n.themeSystem, softWrap: false),
+                  ),
+                  child: Column(
+                    children: [
+                      _AppearanceSettingRow(
+                        icon: Icons.translate_rounded,
+                        title: l10n.appLanguage,
+                        description: l10n.appearanceLanguageRowDescription,
+                        control: _SettingsDropdown<AppLanguage>(
+                          value: settingsState.language,
+                          items: [
+                            DropdownMenuItem(
+                              value: AppLanguage.es,
+                              child: Text(l10n.spanish, softWrap: false),
+                            ),
+                            DropdownMenuItem(
+                              value: AppLanguage.en,
+                              child: Text(l10n.english, softWrap: false),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) settingsCubit.setLanguage(value);
+                          },
+                        ),
+                      ),
+                      Divider(
+                        height: 24,
+                        color: AirDownTheme.of(context).borderSubtle,
+                      ),
+                      _AppearanceSettingRow(
+                        icon: Icons.palette_outlined,
+                        title: l10n.theme,
+                        description: switch (settingsState.themePreference) {
+                          AppThemePreference.system =>
+                            l10n.themeSystemDescription,
+                          AppThemePreference.dark => l10n.themeDarkDescription,
+                          AppThemePreference.light =>
+                            l10n.themeLightDescription,
+                        },
+                        control: _SettingsDropdown<AppThemePreference>(
+                          value: settingsState.themePreference,
+                          items: [
+                            DropdownMenuItem(
+                              value: AppThemePreference.system,
+                              child: Text(l10n.themeSystem, softWrap: false),
+                            ),
+                            DropdownMenuItem(
+                              value: AppThemePreference.dark,
+                              child: Text(l10n.themeDark, softWrap: false),
+                            ),
+                            DropdownMenuItem(
+                              value: AppThemePreference.light,
+                              child: Text(l10n.themeLight, softWrap: false),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              settingsCubit.setThemePreference(value);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+                Divider(
+                  color: AirDownTheme.of(context).borderSubtle,
+                  height: 1,
+                ),
+                const SizedBox(height: 24),
+
+                // Section: Component Manager ("Modo Nerd")
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.capabilityPackages,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AirDownTheme.of(context).textPrimary,
+                            ),
                           ),
-                          DropdownMenuItem(
-                            value: AppThemePreference.dark,
-                            child: Text(l10n.themeDark, softWrap: false),
-                          ),
-                          DropdownMenuItem(
-                            value: AppThemePreference.light,
-                            child: Text(l10n.themeLight, softWrap: false),
+                          const SizedBox(height: 2),
+                          Text(
+                            l10n.atomicInstallDescription,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              color: AirDownTheme.of(context).textMuted,
+                            ),
                           ),
                         ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            settingsCubit.setThemePreference(value);
-                          }
-                        },
                       ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      icon:
+                          componentState.isLoading ||
+                              componentState.isCheckingUpdates
+                          ? SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AirDownTheme.of(context).accentTeal,
+                              ),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 15),
+                      label: Text(l10n.checkUpdates),
+                      onPressed:
+                          componentState.isLoading ||
+                              componentState.isCheckingUpdates
+                          ? null
+                          : componentCubit.checkForUpdates,
                     ),
                   ],
                 ),
-              ),
 
-              const SizedBox(height: 24),
-              Divider(color: AirDownTheme.of(context).borderSubtle, height: 1),
-              const SizedBox(height: 24),
+                const SizedBox(height: 14),
 
-              // Section: Component Manager ("Modo Nerd")
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                // Component Cards
+                ...ComponentType.values.map((type) {
+                  final compInfo = componentState.components[type]!;
+                  final isDownloading = componentState.downloadingType == type;
+
+                  return ComponentCard(
+                    component: compInfo,
+                    isDownloading: isDownloading,
+                    downloadProgress: isDownloading
+                        ? componentState.downloadProgress
+                        : 0.0,
+                    onInstallOrUpdate: () {
+                      componentCubit.installComponent(type);
+                    },
+                    onRestorePrevious: compInfo.rollbackAvailable
+                        ? () => componentCubit.restorePrevious(type)
+                        : null,
+                  );
+                }),
+
+                // Hardware Acceleration (GPU / Encoders) Probe Card
+                if (componentState.hardwareCapabilities != null) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AirDownTheme.of(context).cardDark,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color:
+                            componentState
+                                .hardwareCapabilities!
+                                .hasGpuAcceleration
+                            ? AirDownTheme.of(context).accentTeal.withAlpha(80)
+                            : AirDownTheme.of(context).borderSubtle,
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
                       children: [
-                        Text(
-                          l10n.capabilityPackages,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AirDownTheme.of(context).textPrimary,
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color:
+                                componentState
+                                    .hardwareCapabilities!
+                                    .hasGpuAcceleration
+                                ? AirDownTheme.of(context).accentTeal
+                                      .withAlpha(25)
+                                : AirDownTheme.of(context).cardDarkElevated,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color:
+                                  componentState
+                                      .hardwareCapabilities!
+                                      .hasGpuAcceleration
+                                  ? AirDownTheme.of(context).accentTeal
+                                  : AirDownTheme.of(context).borderMedium,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.memory_rounded,
+                            color:
+                                componentState
+                                    .hardwareCapabilities!
+                                    .hasGpuAcceleration
+                                ? AirDownTheme.of(context).accentTeal
+                                : AirDownTheme.of(context).textMuted,
+                            size: 20,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          l10n.atomicInstallDescription,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            color: AirDownTheme.of(context).textMuted,
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    l10n.hardwareAcceleration,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: AirDownTheme.of(context)
+                                          .textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          componentState
+                                              .hardwareCapabilities!
+                                              .hasGpuAcceleration
+                                          ? AirDownTheme.of(context)
+                                                .accentSuccess
+                                                .withAlpha(30)
+                                          : AirDownTheme.of(context).bgSurface,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color:
+                                            componentState
+                                                .hardwareCapabilities!
+                                                .hasGpuAcceleration
+                                            ? AirDownTheme.of(context)
+                                                  .accentSuccess
+                                            : AirDownTheme.of(context)
+                                                  .borderSubtle,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      componentState
+                                          .hardwareCapabilities!
+                                          .primaryGpuEngine
+                                          .toUpperCase(),
+                                      style: AirDownTheme.monoStyle(
+                                        context,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color:
+                                            componentState
+                                                .hardwareCapabilities!
+                                                .hasGpuAcceleration
+                                            ? AirDownTheme.of(context)
+                                                  .accentSuccess
+                                            : AirDownTheme.of(context)
+                                                  .textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                componentState
+                                        .hardwareCapabilities!
+                                        .hasGpuAcceleration
+                                    ? '${componentState.hardwareCapabilities!.gpuModelName != null ? '${componentState.hardwareCapabilities!.gpuModelName} • ' : ''}${l10n.activeEncoders([if (componentState.hardwareCapabilities!.nvencH264) 'NVENC H.264', if (componentState.hardwareCapabilities!.nvencHevc) 'NVENC HEVC', if (componentState.hardwareCapabilities!.nvencAv1) 'NVENC AV1', if (componentState.hardwareCapabilities!.qsvH264) 'Intel QSV', if (componentState.hardwareCapabilities!.amfH264) 'AMD AMF'].join(', '))}'
+                                    : l10n.gpuCpuFallback,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  color: AirDownTheme.of(context).textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    icon:
-                        componentState.isLoading ||
-                            componentState.isCheckingUpdates
-                        ? SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AirDownTheme.of(context).accentTeal,
-                            ),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 15),
-                    label: Text(l10n.checkUpdates),
-                    onPressed:
-                        componentState.isLoading ||
-                            componentState.isCheckingUpdates
-                        ? null
-                        : componentCubit.checkForUpdates,
-                  ),
                 ],
-              ),
 
-              const SizedBox(height: 14),
+                const SizedBox(height: 24),
+                Divider(
+                  color: AirDownTheme.of(context).borderSubtle,
+                  height: 1,
+                ),
+                const SizedBox(height: 24),
 
-              // Component Cards
-              ...ComponentType.values.map((type) {
-                final compInfo = componentState.components[type]!;
-                final isDownloading = componentState.downloadingType == type;
-
-                return ComponentCard(
-                  component: compInfo,
-                  isDownloading: isDownloading,
-                  downloadProgress: isDownloading
-                      ? componentState.downloadProgress
-                      : 0.0,
-                  onInstallOrUpdate: () {
-                    componentCubit.installComponent(type);
-                  },
-                  onRestorePrevious: compInfo.rollbackAvailable
-                      ? () => componentCubit.restorePrevious(type)
-                      : null,
-                );
-              }),
-
-              // Hardware Acceleration (GPU / Encoders) Probe Card
-              if (componentState.hardwareCapabilities != null) ...[
+                // Section: yt-dlp Power Features
+                Row(
+                  children: [
+                    Icon(
+                      Icons.bolt_rounded,
+                      color: AirDownTheme.of(context).accentTeal,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      l10n.powerTools,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AirDownTheme.of(context).textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 14),
+
+                // Browser Cookies Card
                 Container(
                   decoration: BoxDecoration(
                     color: AirDownTheme.of(context).cardDark,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color:
-                          componentState
-                              .hardwareCapabilities!
-                              .hasGpuAcceleration
-                          ? AirDownTheme.of(context).accentTeal.withAlpha(80)
-                          : AirDownTheme.of(context).borderSubtle,
+                      color: AirDownTheme.of(context).borderSubtle,
                     ),
                   ),
                   padding: const EdgeInsets.all(18),
@@ -236,31 +407,15 @@ class SettingsView extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color:
-                              componentState
-                                  .hardwareCapabilities!
-                                  .hasGpuAcceleration
-                              ? AirDownTheme.of(context).accentTeal
-                                    .withAlpha(25)
-                              : AirDownTheme.of(context).cardDarkElevated,
+                          color: AirDownTheme.of(context).cardDarkElevated,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color:
-                                componentState
-                                    .hardwareCapabilities!
-                                    .hasGpuAcceleration
-                                ? AirDownTheme.of(context).accentTeal
-                                : AirDownTheme.of(context).borderMedium,
+                            color: AirDownTheme.of(context).borderMedium,
                           ),
                         ),
                         child: Icon(
-                          Icons.memory_rounded,
-                          color:
-                              componentState
-                                  .hardwareCapabilities!
-                                  .hasGpuAcceleration
-                              ? AirDownTheme.of(context).accentTeal
-                              : AirDownTheme.of(context).textMuted,
+                          Icons.cookie_outlined,
+                          color: AirDownTheme.of(context).accentTeal,
                           size: 20,
                         ),
                       ),
@@ -269,70 +424,17 @@ class SettingsView extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Text(
-                                  l10n.hardwareAcceleration,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: AirDownTheme.of(context).textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        componentState
-                                            .hardwareCapabilities!
-                                            .hasGpuAcceleration
-                                        ? AirDownTheme.of(context).accentSuccess
-                                              .withAlpha(30)
-                                        : AirDownTheme.of(context).bgSurface,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                      color:
-                                          componentState
-                                              .hardwareCapabilities!
-                                              .hasGpuAcceleration
-                                          ? AirDownTheme.of(context)
-                                                .accentSuccess
-                                          : AirDownTheme.of(context)
-                                                .borderSubtle,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    componentState
-                                        .hardwareCapabilities!
-                                        .primaryGpuEngine
-                                        .toUpperCase(),
-                                    style: AirDownTheme.monoStyle(
-                                      context,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color:
-                                          componentState
-                                              .hardwareCapabilities!
-                                              .hasGpuAcceleration
-                                          ? AirDownTheme.of(context)
-                                                .accentSuccess
-                                          : AirDownTheme.of(context).textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
                             Text(
-                              componentState
-                                      .hardwareCapabilities!
-                                      .hasGpuAcceleration
-                                  ? '${componentState.hardwareCapabilities!.gpuModelName != null ? '${componentState.hardwareCapabilities!.gpuModelName} • ' : ''}${l10n.activeEncoders([if (componentState.hardwareCapabilities!.nvencH264) 'NVENC H.264', if (componentState.hardwareCapabilities!.nvencHevc) 'NVENC HEVC', if (componentState.hardwareCapabilities!.nvencAv1) 'NVENC AV1', if (componentState.hardwareCapabilities!.qsvH264) 'Intel QSV', if (componentState.hardwareCapabilities!.amfH264) 'AMD AMF'].join(', '))}'
-                                  : l10n.gpuCpuFallback,
+                              l10n.browserSessionTitle,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AirDownTheme.of(context).textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              l10n.browserSessionDescription,
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textSecondary,
@@ -341,493 +443,429 @@ class SettingsView extends StatelessWidget {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 14),
+                      SizedBox(
+                        width: 210,
+                        child: _SettingsDropdown<String>(
+                          value: settingsState.browserCookies,
+                          items: [
+                            DropdownMenuItem(
+                              value: 'none',
+                              child: Text(l10n.disabled, softWrap: false),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'edge',
+                              child: Text('Microsoft Edge', softWrap: false),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'chrome',
+                              child: Text('Google Chrome', softWrap: false),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'firefox',
+                              child: Text('Mozilla Firefox', softWrap: false),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'brave',
+                              child: Text('Brave', softWrap: false),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'opera',
+                              child: Text('Opera', softWrap: false),
+                            ),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              settingsCubit.setBrowserCookies(val);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Global SponsorBlock and Subtitles Card
+                Container(
+                  decoration: BoxDecoration(
+                    color: AirDownTheme.of(context).cardDark,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AirDownTheme.of(context).borderSubtle,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.sponsorBlockTitle,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AirDownTheme.of(context).textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.sponsorBlockDescription,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: AirDownTheme.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Switch(
+                            value: settingsState.autoSponsorBlock,
+                            activeThumbColor: AirDownTheme.of(context)
+                                .accentTeal,
+                            onChanged: (val) =>
+                                settingsCubit.setAutoSponsorBlock(val),
+                          ),
+                        ],
+                      ),
+                      Divider(
+                        color: AirDownTheme.of(context).borderSubtle,
+                        height: 20,
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.embedSubtitlesTitle,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AirDownTheme.of(context).textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.embedSubtitlesDescription,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: AirDownTheme.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Switch(
+                            value: settingsState.autoEmbedSubtitles,
+                            activeThumbColor: AirDownTheme.of(context)
+                                .accentTeal,
+                            onChanged: (val) =>
+                                settingsCubit.setAutoEmbedSubtitles(val),
+                          ),
+                        ],
+                      ),
+                      Divider(
+                        color: AirDownTheme.of(context).borderSubtle,
+                        height: 20,
+                      ),
+                      // Limitador de velocidad
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.rateLimitTitle,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AirDownTheme.of(context).textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.rateLimitDescription,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: AirDownTheme.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 210,
+                            child: _SettingsDropdown<String>(
+                              value: settingsState.rateLimit,
+                              items: [
+                                DropdownMenuItem(
+                                  value: 'none',
+                                  child: Text(l10n.noLimit, softWrap: false),
+                                ),
+                                const DropdownMenuItem(
+                                  value: '5M',
+                                  child: Text('5 MB/s', softWrap: false),
+                                ),
+                                const DropdownMenuItem(
+                                  value: '10M',
+                                  child: Text('10 MB/s', softWrap: false),
+                                ),
+                                const DropdownMenuItem(
+                                  value: '25M',
+                                  child: Text('25 MB/s', softWrap: false),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  settingsCubit.setRateLimit(v);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      Divider(
+                        color: AirDownTheme.of(context).borderSubtle,
+                        height: 20,
+                      ),
+                      // Evitar descargas duplicadas (--download-archive)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.avoidDuplicateDownloads,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AirDownTheme.of(context).textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.downloadArchiveDescription,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: AirDownTheme.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Switch(
+                            value: settingsState.enableDownloadArchive,
+                            activeThumbColor: AirDownTheme.of(context)
+                                .accentTeal,
+                            onChanged: (val) =>
+                                settingsCubit.setEnableDownloadArchive(val),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+                Divider(
+                  color: AirDownTheme.of(context).borderSubtle,
+                  height: 1,
+                ),
+                const SizedBox(height: 24),
+
+                // Section: General Settings
+                Text(
+                  l10n.generalDownloadPreferences,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AirDownTheme.of(context).textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Download Folder Card
+                Container(
+                  decoration: BoxDecoration(
+                    color: AirDownTheme.of(context).cardDark,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AirDownTheme.of(context).borderSubtle,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(18),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AirDownTheme.of(context).cardDarkElevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AirDownTheme.of(context).borderMedium,
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.folder_rounded,
+                          color: AirDownTheme.of(context).accentTeal,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.defaultDestinationFolder,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AirDownTheme.of(context).textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              settingsState.downloadDirectory,
+                              style: AirDownTheme.monoStyle(
+                                context,
+                                fontSize: 11,
+                                color: AirDownTheme.of(context).textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton(
+                        child: Text(l10n.change),
+                        onPressed: () async {
+                          final selected = await getDirectoryPath();
+                          if (selected != null && selected.trim().isNotEmpty) {
+                            settingsCubit.setDownloadDirectory(selected);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Max Concurrency Slider
+                Container(
+                  decoration: BoxDecoration(
+                    color: AirDownTheme.of(context).cardDark,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AirDownTheme.of(context).borderSubtle,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.maxConcurrentDownloads,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AirDownTheme.of(context).textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.maxConcurrentDownloadsDescription,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    color: AirDownTheme.of(context).textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AirDownTheme.of(context).accentTeal,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${settingsState.maxConcurrentDownloads}',
+                              style: AirDownTheme.monoStyle(
+                                context,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: AirDownTheme.of(context).accentTeal,
+                          inactiveTrackColor: AirDownTheme.of(context)
+                              .cardDarkElevated,
+                          activeTickMarkColor: Colors.white,
+                          inactiveTickMarkColor: AirDownTheme.of(context)
+                              .borderHighlight,
+                          thumbColor:
+                              Theme.of(context).brightness == Brightness.light
+                              ? AirDownTheme.of(context).accentTeal
+                              : Colors.white,
+                          overlayColor: AirDownTheme.of(context).accentTeal
+                              .withAlpha(40),
+                        ),
+                        child: Slider(
+                          value: settingsState.maxConcurrentDownloads
+                              .toDouble(),
+                          min: 1,
+                          max: 6,
+                          divisions: 5,
+                          onChanged: (val) {
+                            settingsCubit.setMaxConcurrentDownloads(
+                              val.toInt(),
+                            );
+                          },
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ],
-
-              const SizedBox(height: 24),
-              Divider(color: AirDownTheme.of(context).borderSubtle, height: 1),
-              const SizedBox(height: 24),
-
-              // Section: yt-dlp Power Features
-              Row(
-                children: [
-                  Icon(
-                    Icons.bolt_rounded,
-                    color: AirDownTheme.of(context).accentTeal,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    l10n.powerTools,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AirDownTheme.of(context).textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // Browser Cookies Card
-              Container(
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).cardDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).borderSubtle,
-                  ),
-                ),
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AirDownTheme.of(context).cardDarkElevated,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AirDownTheme.of(context).borderMedium,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.cookie_outlined,
-                        color: AirDownTheme.of(context).accentTeal,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.browserSessionTitle,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AirDownTheme.of(context).textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            l10n.browserSessionDescription,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              color: AirDownTheme.of(context).textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    SizedBox(
-                      width: 210,
-                      child: _SettingsDropdown<String>(
-                        value: settingsState.browserCookies,
-                        items: [
-                          DropdownMenuItem(
-                            value: 'none',
-                            child: Text(l10n.disabled, softWrap: false),
-                          ),
-                          const DropdownMenuItem(
-                            value: 'edge',
-                            child: Text('Microsoft Edge', softWrap: false),
-                          ),
-                          const DropdownMenuItem(
-                            value: 'chrome',
-                            child: Text('Google Chrome', softWrap: false),
-                          ),
-                          const DropdownMenuItem(
-                            value: 'firefox',
-                            child: Text('Mozilla Firefox', softWrap: false),
-                          ),
-                          const DropdownMenuItem(
-                            value: 'brave',
-                            child: Text('Brave', softWrap: false),
-                          ),
-                          const DropdownMenuItem(
-                            value: 'opera',
-                            child: Text('Opera', softWrap: false),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            settingsCubit.setBrowserCookies(val);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              // Global SponsorBlock and Subtitles Card
-              Container(
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).cardDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).borderSubtle,
-                  ),
-                ),
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.sponsorBlockTitle,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AirDownTheme.of(context).textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                l10n.sponsorBlockDescription,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  color: AirDownTheme.of(context).textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Switch(
-                          value: settingsState.autoSponsorBlock,
-                          activeThumbColor: AirDownTheme.of(context).accentTeal,
-                          onChanged: (val) =>
-                              settingsCubit.setAutoSponsorBlock(val),
-                        ),
-                      ],
-                    ),
-                    Divider(
-                      color: AirDownTheme.of(context).borderSubtle,
-                      height: 20,
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.embedSubtitlesTitle,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AirDownTheme.of(context).textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                l10n.embedSubtitlesDescription,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  color: AirDownTheme.of(context).textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Switch(
-                          value: settingsState.autoEmbedSubtitles,
-                          activeThumbColor: AirDownTheme.of(context).accentTeal,
-                          onChanged: (val) =>
-                              settingsCubit.setAutoEmbedSubtitles(val),
-                        ),
-                      ],
-                    ),
-                    Divider(
-                      color: AirDownTheme.of(context).borderSubtle,
-                      height: 20,
-                    ),
-                    // Limitador de velocidad
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.rateLimitTitle,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AirDownTheme.of(context).textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                l10n.rateLimitDescription,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  color: AirDownTheme.of(context).textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 210,
-                          child: _SettingsDropdown<String>(
-                            value: settingsState.rateLimit,
-                            items: [
-                              DropdownMenuItem(
-                                value: 'none',
-                                child: Text(l10n.noLimit, softWrap: false),
-                              ),
-                              const DropdownMenuItem(
-                                value: '5M',
-                                child: Text('5 MB/s', softWrap: false),
-                              ),
-                              const DropdownMenuItem(
-                                value: '10M',
-                                child: Text('10 MB/s', softWrap: false),
-                              ),
-                              const DropdownMenuItem(
-                                value: '25M',
-                                child: Text('25 MB/s', softWrap: false),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                settingsCubit.setRateLimit(v);
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    Divider(
-                      color: AirDownTheme.of(context).borderSubtle,
-                      height: 20,
-                    ),
-                    // Evitar descargas duplicadas (--download-archive)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.avoidDuplicateDownloads,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AirDownTheme.of(context).textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                l10n.downloadArchiveDescription,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  color: AirDownTheme.of(context).textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Switch(
-                          value: settingsState.enableDownloadArchive,
-                          activeThumbColor: AirDownTheme.of(context).accentTeal,
-                          onChanged: (val) =>
-                              settingsCubit.setEnableDownloadArchive(val),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-              Divider(color: AirDownTheme.of(context).borderSubtle, height: 1),
-              const SizedBox(height: 24),
-
-              // Section: General Settings
-              Text(
-                l10n.generalDownloadPreferences,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AirDownTheme.of(context).textPrimary,
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Download Folder Card
-              Container(
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).cardDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).borderSubtle,
-                  ),
-                ),
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AirDownTheme.of(context).cardDarkElevated,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AirDownTheme.of(context).borderMedium,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.folder_rounded,
-                        color: AirDownTheme.of(context).accentTeal,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.defaultDestinationFolder,
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AirDownTheme.of(context).textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            settingsState.downloadDirectory,
-                            style: AirDownTheme.monoStyle(
-                              context,
-                              fontSize: 11,
-                              color: AirDownTheme.of(context).textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton(
-                      child: Text(l10n.change),
-                      onPressed: () async {
-                        final selected = await getDirectoryPath();
-                        if (selected != null && selected.trim().isNotEmpty) {
-                          settingsCubit.setDownloadDirectory(selected);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              // Max Concurrency Slider
-              Container(
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).cardDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).borderSubtle,
-                  ),
-                ),
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.maxConcurrentDownloads,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AirDownTheme.of(context).textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                l10n.maxConcurrentDownloadsDescription,
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 11,
-                                  color: AirDownTheme.of(context).textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AirDownTheme.of(context).accentTeal,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${settingsState.maxConcurrentDownloads}',
-                            style: AirDownTheme.monoStyle(
-                              context,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: AirDownTheme.of(context).accentTeal,
-                        inactiveTrackColor: AirDownTheme.of(context).bgSurface,
-                        thumbColor: Colors.white,
-                        overlayColor: AirDownTheme.of(context).accentTeal
-                            .withAlpha(40),
-                      ),
-                      child: Slider(
-                        value: settingsState.maxConcurrentDownloads.toDouble(),
-                        min: 1,
-                        max: 6,
-                        divisions: 5,
-                        onChanged: (val) {
-                          settingsCubit.setMaxConcurrentDownloads(val.toInt());
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 }

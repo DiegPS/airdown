@@ -8,11 +8,13 @@ import '../theme.dart';
 class UrlInputBar extends StatefulWidget {
   final ValueChanged<String> onSubmitted;
   final bool isLoading;
+  final VoidCallback? onCancel;
 
   const UrlInputBar({
     super.key,
     required this.onSubmitted,
     this.isLoading = false,
+    this.onCancel,
   });
 
   @override
@@ -291,25 +293,17 @@ class _UrlInputBarState extends State<UrlInputBar> {
 
               // Search / Action Buttons
               if (widget.isLoading)
-                Container(
-                  height: 38,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: AirDownTheme.of(context).cardDark,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          AirDownTheme.of(context).accentTeal,
-                        ),
-                      ),
+                OutlinedButton.icon(
+                  icon: SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AirDownTheme.of(context).accentTeal,
                     ),
                   ),
+                  label: Text(l10n.cancel),
+                  onPressed: widget.onCancel,
                 )
               else if (isComboPlaylist) ...[
                 // Smart Button 1: Solo este video

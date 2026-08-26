@@ -13,6 +13,7 @@ class SettingsState extends Equatable {
   final int maxConcurrentDownloads;
   final AppThemePreference themePreference;
   final AppLanguage language;
+  final String? persistenceError;
 
   // Power User / yt-dlp Advanced Settings
   final int turboFragments; // 1, 2, 4, 8, 16
@@ -29,6 +30,7 @@ class SettingsState extends Equatable {
     this.maxConcurrentDownloads = 3,
     this.themePreference = AppThemePreference.system,
     this.language = AppLanguage.es,
+    this.persistenceError,
     this.turboFragments = 4,
     this.browserCookies = 'none',
     this.autoSponsorBlock = false,
@@ -89,6 +91,8 @@ class SettingsState extends Equatable {
     String? defaultSubtitleLanguage,
     String? rateLimit,
     bool? enableDownloadArchive,
+    String? persistenceError,
+    bool clearPersistenceError = false,
   }) {
     return SettingsState(
       downloadDirectory: downloadDirectory ?? this.downloadDirectory,
@@ -96,6 +100,9 @@ class SettingsState extends Equatable {
           maxConcurrentDownloads ?? this.maxConcurrentDownloads,
       themePreference: themePreference ?? this.themePreference,
       language: language ?? this.language,
+      persistenceError: clearPersistenceError
+          ? null
+          : (persistenceError ?? this.persistenceError),
       turboFragments: turboFragments ?? this.turboFragments,
       browserCookies: browserCookies ?? this.browserCookies,
       autoSponsorBlock: autoSponsorBlock ?? this.autoSponsorBlock,
@@ -114,6 +121,7 @@ class SettingsState extends Equatable {
     maxConcurrentDownloads,
     themePreference,
     language,
+    persistenceError,
     turboFragments,
     browserCookies,
     autoSponsorBlock,
@@ -131,9 +139,12 @@ class SettingsCubit extends Cubit<SettingsState> {
 
   SettingsCubit({
     String initialDownloadDir = 'C:\\Downloads',
+    SettingsState? initialState,
     this.queueService,
     this.storage,
-  }) : super(SettingsState(downloadDirectory: initialDownloadDir));
+  }) : super(
+         initialState ?? SettingsState(downloadDirectory: initialDownloadDir),
+       );
 
   Future<void> load() async {
     final storedJson = await storage?.load();
@@ -144,14 +155,20 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void _update(SettingsState next) {
-    emit(next);
+    emit(next.copyWith(clearPersistenceError: true));
     storage
         ?.save(next.toJson())
         .then((_) {
           lastPersistenceError = null;
+          if (!isClosed && state.persistenceError != null) {
+            emit(state.copyWith(clearPersistenceError: true));
+          }
         })
         .catchError((Object error) {
           lastPersistenceError = error;
+          if (!isClosed) {
+            emit(state.copyWith(persistenceError: error.toString()));
+          }
         });
   }
 
