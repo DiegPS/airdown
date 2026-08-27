@@ -1,6 +1,23 @@
+import 'dart:math';
+
 import 'package:equatable/equatable.dart';
 
 import 'preset_engine.dart';
+
+class DownloadJobId {
+  static final Random _random = Random.secure();
+
+  static String create({String? suffix}) {
+    final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final entropy = List.generate(
+      12,
+      (_) => _random.nextInt(16).toRadixString(16),
+    ).join();
+    return suffix == null
+        ? '$timestamp-$entropy'
+        : '$timestamp-$entropy-$suffix';
+  }
+}
 
 enum DownloadStatus {
   queued,
@@ -67,7 +84,9 @@ class DownloadJob extends Equatable {
   final int? etaSeconds;
   final Preset preset;
   final String outputPath;
+  final List<String> outputPaths;
   final String? error;
+  final String? errorCode;
   final DateTime createdAt;
   final String? playlistId;
   final int? playlistIndex;
@@ -108,7 +127,9 @@ class DownloadJob extends Equatable {
     this.etaSeconds,
     required this.preset,
     required this.outputPath,
+    this.outputPaths = const [],
     this.error,
+    this.errorCode,
     required this.createdAt,
     this.playlistId,
     this.playlistIndex,
@@ -172,7 +193,9 @@ class DownloadJob extends Equatable {
     int? etaSeconds,
     Preset? preset,
     String? outputPath,
+    List<String>? outputPaths,
     String? error,
+    String? errorCode,
     bool clearError = false,
     bool? embedMetadata,
     bool? embedThumbnail,
@@ -209,7 +232,9 @@ class DownloadJob extends Equatable {
       etaSeconds: etaSeconds ?? this.etaSeconds,
       preset: preset ?? this.preset,
       outputPath: outputPath ?? this.outputPath,
+      outputPaths: outputPaths ?? this.outputPaths,
       error: clearError ? null : (error ?? this.error),
+      errorCode: clearError ? null : (errorCode ?? this.errorCode),
       createdAt: createdAt,
       playlistId: playlistId,
       playlistIndex: playlistIndex,
@@ -250,7 +275,9 @@ class DownloadJob extends Equatable {
     'totalBytes': totalBytes,
     'preset': preset.toJson(),
     'outputPath': outputPath,
+    'outputPaths': outputPaths,
     'error': error,
+    'errorCode': errorCode,
     'createdAt': createdAt.toIso8601String(),
     'playlistId': playlistId,
     'playlistIndex': playlistIndex,
@@ -303,9 +330,7 @@ class DownloadJob extends Equatable {
     }
 
     return DownloadJob(
-      id:
-          json['id'] as String? ??
-          DateTime.now().millisecondsSinceEpoch.toString(),
+      id: json['id'] as String? ?? DownloadJobId.create(),
       url: json['url'] as String? ?? '',
       title: json['title'] as String? ?? 'Descarga',
       thumbnailUrl: json['thumbnailUrl'] as String?,
@@ -322,7 +347,11 @@ class DownloadJob extends Equatable {
       totalBytes: json['totalBytes'] as int?,
       preset: preset,
       outputPath: json['outputPath'] as String? ?? '',
+      outputPaths: (json['outputPaths'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
       error: json['error'] as String?,
+      errorCode: json['errorCode'] as String?,
       createdAt: createdAt,
       playlistId: json['playlistId'] as String?,
       playlistIndex: json['playlistIndex'] as int?,
@@ -364,7 +393,9 @@ class DownloadJob extends Equatable {
     etaSeconds,
     preset,
     outputPath,
+    outputPaths,
     error,
+    errorCode,
     createdAt,
     playlistId,
     playlistIndex,

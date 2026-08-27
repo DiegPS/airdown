@@ -6,9 +6,8 @@
 ![Flutter](https://img.shields.io/badge/Flutter-3.x%20Desktop%20(Windows)-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-![Tests](https://img.shields.io/badge/Automated%20Tests-68%2F68%20Passing-2EA043?style=for-the-badge&logo=checkmarx&logoColor=white)
+![Tests](https://img.shields.io/badge/Automated%20Tests-150%20Passing-2EA043?style=for-the-badge&logo=checkmarx&logoColor=white)
 ![Architecture](https://img.shields.io/badge/Architecture-BLoC%20%2F%20Cubit%20Layered-FF6F00?style=for-the-badge&logo=bloc&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-A371F7?style=for-the-badge)
 
 **La suite de escritorio nativa definitiva, modular y de ultra-alto rendimiento para descargar, inspeccionar, transcodificar y procesar contenido multimedia local.**
 
@@ -30,7 +29,7 @@
 
 La mayoría de descargadores y frontends multimedia tradicionales son pesados, instalan binarios estáticos que quedan obsoletos a los pocos días o dependen de configuraciones complejas en el PATH del sistema operativo. **AirDown replantea esta experiencia desde cero**:
 
-1. ⚡ **Núcleo Ultra-Ligero:** El instalador y ejecutable base inician en menos de **30 MB**.
+1. ⚡ **Núcleo Ultra-Ligero:** El paquete base de Windows ocupa aproximadamente **31 MB** antes de instalar motores multimedia opcionales.
 2. 📦 **Modularidad Progresiva:** AirDown no te obliga a descargar gigabytes por adelantado. Incorpora motores de descarga (`yt-dlp`), procesamiento (`FFmpeg` + `FFprobe`) o motores de ejecución JavaScript (`Deno ≥ 2.3.0`) bajo demanda conforme los necesitas.
 3. 🔒 **Aislamiento Total del PATH:** Todos los componentes se ejecutan en un espacio aislado (`%LOCALAPPDATA%\AirDown\components\`), garantizando que tu sistema operativo permanezca limpio.
 4. 🛡️ **Auto-Reparación y Actualizaciones Atómicas:** Resuelve firmas dinámicas `nsig` y cambios en plataformas de video sin obligar a reinstalar la aplicación.
@@ -57,9 +56,9 @@ graph TD
 - **Inspección Profunda JSON (`-J`):** Analiza transmisiones en vivo, contenedores DASH/HLS, pistas de video, canales de audio y subtítulos antes de transferir un solo byte.
 - **Recetas Rápidas (1-Click Presets):**
   - 🎬 *Video Estándar (1080p MP4)*: Compatibilidad universal inmediata.
-  - 🌟 *Máxima Calidad (4K/8K MKV)*: El stream con mayor resolución y bitrate disponible.
+  - 🌟 *Máxima Calidad (hasta 4K MKV)*: El mejor stream disponible hasta 2160p, conservando AV1, VP9 u Opus cuando estén disponibles.
   - 🎵 *Audio MP3 (320 kbps)*: Extracción directa de audio con bitrate CBR máximo.
-  - 🎼 *Audio Hi-Res (FLAC)*: Pista original sin pérdida para audiófilos.
+  - 🎼 *Audio original*: Conserva el códec y la extensión entregados por la fuente, sin conversión.
   - 📱 *Video Ligero (720p MP4)*: Optimizado para bajo consumo de almacenamiento y mensajería.
   - 📦 *Archivo Maestro (MKV Multiaudio + Subtítulos)*: Preservación completa de todos los idiomas y pistas.
 - **Descargas Turbo Multi-Hilos (`-N 1..16`):** Descarga paralela de fragmentos para saturar conexiones de fibra óptica de alta velocidad.
@@ -106,7 +105,7 @@ Detección en tiempo real de capacidades de hardware mediante micro-pruebas de s
 - **Gestión de Estados:** Estados *En Cola*, *Descargando*, *Pausado*, *Completado*, *Cancelado* y *Error*.
 - **Pausa Inteligente:** Cierra los procesos limpiamente conservando los archivos temporales `.part` para reanudar sin perder progreso.
 - **Control Concurrente:** Límite de descargas simultáneas configurable (1 a 6) con promoción automática de cola.
-- **Acciones Rápidas:** Abrir carpeta contenedora en el explorador de Windows, copiar ruta al portapapeles, reintentar descargas fallidas y limpiar completados.
+- **Acciones Rápidas:** Abrir la carpeta contenedora en el explorador de Windows, reintentar descargas fallidas y limpiar completados.
 
 ---
 
@@ -130,9 +129,9 @@ Al cargar un archivo, AirDown analiza sus flujos mediante FFprobe y muestra:
 | ✂️ **Recortar Fragmento** | Corta por marcas de tiempo exactas. | Modo Rápido (Keyframes) o Frame-Perfect |
 | 📱 **Adaptador Vertical 9:16** | Convierte videos horizontales a formato vertical para **TikTok, Reels y Shorts**. | 1) Fondo ampliado desenfocado (`boxblur`)<br>2) Recorte central 9:16<br>3) Bandas negras (Pad) |
 | 🎞️ **Creador de GIFs** | Genera GIFs animados de alta calidad y peso reducido. | Pipeline de 2 pasos con paleta óptima (`palettegen` + `paletteuse`) |
-| 📸 **Storyboard / Miniaturas** | Genera cuadrículas de resumen fotográfico (`3x3`, `4x4`, `5x5`) con marcas de tiempo. | Filtros nativos `thumbnail` + `tile` |
+| 📸 **Storyboard / Miniaturas** | Genera cuadrículas de resumen fotográfico (`3x3`, `4x4`, `5x5`). | Filtros nativos `fps` + `tile` |
 | 🎵 **Extractor de Audio** | Extrae pistas en **MP3 320 kbps CBR**, AAC nativo o copia directa original. | Extracción con metadatos preservados |
-| 🔊 **Normalización de Audio** | Iguala el volumen según el estándar de broadcast **EBU R128**. | Filtro `loudnorm` en doble paso |
+| 🔊 **Normalización de Audio** | Ajusta la sonoridad a **-14 LUFS**, orientada a plataformas online. | Filtro `loudnorm` en una pasada |
 | 🔇 **Detector y Eliminador de Silencios** | Elimina pausas muertas y silencios en podcasts, entrevistas y tutoriales. | Filtros `silencedetect` y `silenceremove` |
 | 🛡️ **Verificador de Integridad** | Escanea el archivo completo para detectar corrupción de fotogramas o streams truncados. | Decodificación nula a nivel de flujo sin alterar el archivo |
 
@@ -167,6 +166,7 @@ AirDown administra de manera autónoma el ciclo de vida de sus binarios internos
 - **Cero Desplazamientos de Diseño (Zero Layout-Shift):** Todos los botones, chips, selectores y tarjetas usan bordes fijos transparentes (`1.5px`) que evitan cualquier salto visual al pasar el cursor o hacer clic.
 - **Iconografía Vectorial Material Rounded:** Iconos limpios y profesionales (`Icons.bolt_rounded`, `Icons.tune_rounded`, `Icons.content_cut_rounded`, etc.) sin emojis en interfaces críticas.
 - **Selects y Dropdowns Compactos:** Tipografía afinada en **Plus Jakarta Sans** (11px-12px) con menús flotantes redondeados y densidad optimizada.
+- **Tipografías Offline:** Plus Jakarta Sans y JetBrains Mono están empaquetadas como fuentes nativas de Flutter, sin descargas HTTP ni cambios de métricas durante el primer render.
 
 ---
 
@@ -178,11 +178,11 @@ El código sigue una estricta separación de responsabilidades basada en **BLoC 
 lib/
 ├── core/
 │   ├── components/       # ComponentManager, ComponentDownloader, HardwareCapabilityDetector, ProcessRunner
-│   ├── downloader/       # YtDlpExtractor, PresetEngine, DownloadJob, MediaInfo, VideoFormat
-│   ├── media_tools/      # MediaToolsService (FFmpeg pipelines, filtros de audio/video, sondas FFprobe)
-│   ├── queue/            # QueueService (Concurrencia, límites, reanudación, persistencia)
-│   └── updater/          # AutoUpdater, canales Release/Beta/Nightly
-├── state/                # DownloadCubit, QueueCubit, ComponentCubit, ToolsCubit, SettingsCubit
+│   ├── downloader/       # YtDlpProvider, PresetEngine, DownloadJob, cola e historial
+│   ├── diagnostics/      # Registro JSONL rotativo para diagnóstico local
+│   ├── settings/         # Persistencia de configuración
+│   └── tools/            # MediaToolsService y análisis FFprobe
+├── state/                # DownloadCubit, ComponentCubit, ToolsCubit, SettingsCubit
 ├── ui/
 │   ├── views/            # HomeView, QueueView, ToolsView, SettingsView, PlaylistDialog
 │   ├── widgets/          # MediaPreviewCard, ComponentCard, JobTile, UrlInputBar, _QuickAccessChip
@@ -195,27 +195,48 @@ lib/
 
 ## 🧪 Cobertura de Pruebas Automatizadas
 
-El proyecto incluye 68 pruebas automatizadas ejecutadas y verificadas continuamente:
+El proyecto incluye 150 pruebas automatizadas sin red, una prueba real de red optativa y un flujo de CI para Windows:
 
 ```bash
-flutter test
+flutter test --coverage
 ```
 
 ```text
-00:04 +68: All tests passed!
+00:12 +150 ~1: All tests passed!
 ```
 
 - **Unit Tests:** `PresetEngine`, `MediaToolsService`, `HardwareCapabilityDetector`, `ComponentManager`, `QueueService`.
 - **Widget Tests:** `MediaPreviewCard`, `ComponentCard`, `ToolsView`, `UrlInputBar`, `QueueView`.
-- **Integration E2E Flow:** Flujo completo desde inspección de URL $\rightarrow$ selección de preset $\rightarrow$ encolado $\rightarrow$ descarga con progreso $\rightarrow$ finalización verificada.
+- **Integration E2E Flow:** Verifica interfaz y cola usando un extractor simulado; no demuestra conectividad con sitios externos.
+- **Descarga real (manual):** El workflow `AirDown real download (manual)` instala yt-dlp y FFmpeg desde sus fuentes oficiales en un directorio temporal, inspecciona y descarga un MP4 público de ejemplo de Flutter mediante la cola real y verifica el resultado con FFprobe. Se ejecuta desde GitHub Actions con **Run workflow**, no en cada push/PR. Conserva el log durante 7 días; un fallo de red o del proveedor hace fallar esta comprobación.
+- **Cobertura actual:** 59.97% (5,307 de 8,849 líneas instrumentadas), medida con `flutter test --coverage`; las áreas críticas se refuerzan incrementalmente con cada corrección.
 
 ---
 
 ## 🚀 Instalación y Guía de Desarrollo
 
+Para ejecutar la comprobación de red en Windows (requiere Internet y descarga los motores, incluido el ZIP de FFmpeg):
+
+```powershell
+$env:AIRDOWN_NETWORK_TESTS = '1'
+try {
+  flutter test test/network/real_download_test.dart --reporter expanded
+} finally {
+  Remove-Item Env:AIRDOWN_NETWORK_TESTS
+}
+```
+
+La prueba descarga el formato original del MP4 directo; no certifica todos los sitios, playlists ni presets. Usa y elimina exclusivamente su carpeta temporal; no modifica los motores ni el historial del usuario. El `~1` de la suite normal corresponde a esta prueba omitida por defecto.
+
+### Dependencias y CI
+
+- `flutter_bloc` actualizado a 9.1.1 y `bloc` a 9.2.1; dependencias transitivas actualizadas hasta lo permitido por el SDK, sin `dependency_overrides`.
+- `pubspec.lock` conserva las versiones resueltas. `flutter pub outdated` permite comprobar novedades; `material_color_utilities` y `test_api` siguen las versiones fijadas por Flutter.
+- La CI normal ejecuta formato, análisis, pruebas y compilación Release en Windows. Usa Flutter 3.47.0 para coincidir con el SDK validado localmente. Al actualizar Flutter, revisar ambas configuraciones de `.github/workflows/` y repetir las verificaciones.
+
 ### Requisitos Previos
-- **Flutter SDK:** $\ge$ 3.19.0
-- **Dart SDK:** $\ge$ 3.3.0
+- **Flutter SDK:** 3.47.0 (versión validada)
+- **Dart SDK:** $\ge$ 3.13.0 y $<$ 4.0.0
 - **Sistema Operativo:** Windows 10 / 11 (64-bit)
 - **Visual Studio:** Con carga de trabajo "Desarrollo para el escritorio con C++"
 
@@ -242,10 +263,6 @@ flutter test
    ```
 
 ---
-
-## 📄 Licencia
-
-Este proyecto está bajo la Licencia **MIT**. Consulta el archivo `LICENSE` para más detalles.
 
 <div align="center">
 Desarrollado con ❤️ para la comunidad multimedia y creadores de contenido.

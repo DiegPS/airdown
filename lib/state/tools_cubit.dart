@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/components/component_manager.dart';
 import '../core/components/component_models.dart';
+import '../core/diagnostics/app_diagnostics.dart';
 import '../core/tools/media_analysis_model.dart';
 import '../core/tools/media_tools_service.dart';
 
@@ -36,6 +37,7 @@ class ToolsState extends Equatable {
   final bool activeEncoderUsesGpu;
   final String? lastResultPath;
   final String? error;
+  final String? errorCode;
   final List<ComponentType> missingComponents;
 
   const ToolsState({
@@ -51,6 +53,7 @@ class ToolsState extends Equatable {
     this.activeEncoderUsesGpu = false,
     this.lastResultPath,
     this.error,
+    this.errorCode,
     this.missingComponents = const [],
   });
 
@@ -67,6 +70,7 @@ class ToolsState extends Equatable {
     bool? activeEncoderUsesGpu,
     String? lastResultPath,
     String? error,
+    String? errorCode,
     List<ComponentType>? missingComponents,
     bool clearSelectedFile = false,
     bool clearAnalysis = false,
@@ -105,6 +109,7 @@ class ToolsState extends Equatable {
           ? null
           : (lastResultPath ?? this.lastResultPath),
       error: clearError ? null : (error ?? this.error),
+      errorCode: clearError ? null : (errorCode ?? this.errorCode),
       missingComponents: clearMissingComponents
           ? const []
           : (missingComponents ?? this.missingComponents),
@@ -125,6 +130,7 @@ class ToolsState extends Equatable {
     activeEncoderUsesGpu,
     lastResultPath,
     error,
+    errorCode,
     missingComponents,
   ];
 }
@@ -132,13 +138,14 @@ class ToolsState extends Equatable {
 class ToolsCubit extends Cubit<ToolsState> {
   final MediaToolsService mediaToolsService;
   final ComponentManager? componentManager;
+  int _analysisGeneration = 0;
 
   ToolsCubit({required this.mediaToolsService, this.componentManager})
     : super(const ToolsState());
 
-  void _beginOperation(MediaOperationType operation) {
-    if (state.isProcessing) {
-      throw StateError('Ya hay una operación multimedia en ejecución.');
+  bool _beginOperation(MediaOperationType operation) {
+    if (state.isProcessing || state.isAnalyzing) {
+      return false;
     }
     emit(
       state.copyWith(
@@ -149,6 +156,7 @@ class ToolsCubit extends Cubit<ToolsState> {
         clearTelemetry: true,
       ),
     );
+    return true;
   }
 
   void _onProgress(MediaOperationProgress progress) {
@@ -180,10 +188,19 @@ class ToolsCubit extends Cubit<ToolsState> {
 
   void _failOperation(String label, Object error) {
     final cancelled = error is MediaOperationCancelledException;
+    if (!cancelled) {
+      AppDiagnostics.record(
+        'tools.operation_failed',
+        level: AppDiagnosticLevel.error,
+        error: error,
+        data: {'operation': label},
+      );
+    }
     emit(
       state.copyWith(
         isProcessing: false,
-        error: cancelled ? 'Operación cancelada.' : '$label: $error',
+        errorCode: cancelled ? null : 'processFailed',
+        clearError: cancelled,
         clearOperation: true,
         clearTelemetry: true,
       ),
@@ -228,6 +245,7 @@ class ToolsCubit extends Cubit<ToolsState> {
   }
 
   Future<void> selectAndAnalyzeFile(String filePath) async {
+    final generation = ++_analysisGeneration;
     final missing =
         await componentManager?.checkMissingRequirements({
           CapabilityRequirement.mediaTools,
@@ -249,6 +267,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       state.copyWith(
         selectedFilePath: filePath,
         isAnalyzing: true,
+        clearAnalysis: true,
         clearError: true,
         clearResult: true,
         clearMissingComponents: true,
@@ -257,14 +276,30 @@ class ToolsCubit extends Cubit<ToolsState> {
 
     try {
       final analysis = await mediaToolsService.analyzeFile(filePath);
+      if (generation != _analysisGeneration || isClosed) return;
       emit(state.copyWith(analysis: analysis, isAnalyzing: false));
     } catch (e) {
-      emit(
-        state.copyWith(
-          isAnalyzing: false,
-          error: 'Error al analizar archivo: $e',
-        ),
+      if (generation != _analysisGeneration || isClosed) return;
+      if (e is MediaOperationCancelledException) {
+        emit(state.copyWith(isAnalyzing: false, clearError: true));
+        return;
+      }
+      AppDiagnostics.record(
+        'tools.analysis_failed',
+        level: AppDiagnosticLevel.error,
+        error: e,
+        data: {'file': p.basename(filePath)},
       );
+      emit(state.copyWith(isAnalyzing: false, errorCode: 'analysisFailed'));
+    }
+  }
+
+  Future<void> cancelAnalysis() async {
+    if (!state.isAnalyzing) return;
+    _analysisGeneration++;
+    await mediaToolsService.cancelActiveOperation();
+    if (!isClosed) {
+      emit(state.copyWith(isAnalyzing: false, clearError: true));
     }
   }
 
@@ -287,7 +322,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_remux.$targetExtension'),
     );
 
-    _beginOperation(MediaOperationType.remux);
+    if (!_beginOperation(MediaOperationType.remux)) return;
 
     try {
       await mediaToolsService.remuxMedia(
@@ -316,7 +351,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_clip.gif'),
     );
 
-    _beginOperation(MediaOperationType.gif);
+    if (!_beginOperation(MediaOperationType.gif)) return;
 
     try {
       await mediaToolsService.createGif(
@@ -345,7 +380,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_normalized$ext'),
     );
 
-    _beginOperation(MediaOperationType.normalizeAudio);
+    if (!_beginOperation(MediaOperationType.normalizeAudio)) return;
 
     try {
       await mediaToolsService.normalizeAudio(
@@ -360,16 +395,34 @@ class ToolsCubit extends Cubit<ToolsState> {
     }
   }
 
+  String _originalAudioExtension(String? codec) {
+    final normalized = codec?.trim().toLowerCase() ?? '';
+    if (normalized.contains('aac') || normalized.contains('alac')) return 'm4a';
+    if (normalized.contains('mp3')) return 'mp3';
+    if (normalized.contains('opus')) return 'opus';
+    if (normalized.contains('vorbis')) return 'ogg';
+    if (normalized.contains('flac')) return 'flac';
+    if (normalized.startsWith('pcm_') || normalized.contains('wave')) {
+      return 'wav';
+    }
+    // Matroska audio safely accepts the broadest set of source codecs while
+    // preserving the original bitstream.
+    return 'mka';
+  }
+
   Future<void> executeExtractAudio({String format = 'mp3'}) async {
     if (state.selectedFilePath == null) return;
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
     final base = p.basenameWithoutExtension(inPath);
+    final outputExtension = format == 'copy'
+        ? _originalAudioExtension(state.analysis?.audioCodec)
+        : format;
     final outPath = await _nextAvailableOutputPath(
-      p.join(dir, '${base}_audio.$format'),
+      p.join(dir, '${base}_audio.$outputExtension'),
     );
 
-    _beginOperation(MediaOperationType.extractAudio);
+    if (!_beginOperation(MediaOperationType.extractAudio)) return;
 
     try {
       await mediaToolsService.extractAudio(
@@ -400,11 +453,13 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_trim$outputExtension'),
     );
 
-    _beginOperation(
+    if (!_beginOperation(
       exactReencode
           ? MediaOperationType.exactTrim
           : MediaOperationType.fastTrim,
-    );
+    )) {
+      return;
+    }
 
     try {
       await mediaToolsService.trimMedia(
@@ -434,7 +489,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_9x16.mp4'),
     );
 
-    _beginOperation(MediaOperationType.vertical);
+    if (!_beginOperation(MediaOperationType.vertical)) return;
 
     try {
       await mediaToolsService.convertToVertical916(
@@ -455,7 +510,7 @@ class ToolsCubit extends Cubit<ToolsState> {
     if (state.selectedFilePath == null) return null;
     final inPath = state.selectedFilePath!;
 
-    _beginOperation(MediaOperationType.verify);
+    if (!_beginOperation(MediaOperationType.verify)) return null;
 
     try {
       final isValid = await mediaToolsService.verifyIntegrity(
@@ -490,7 +545,7 @@ class ToolsCubit extends Cubit<ToolsState> {
       p.join(dir, '${base}_sheet_${columns}x$rows.jpg'),
     );
 
-    _beginOperation(MediaOperationType.contactSheet);
+    if (!_beginOperation(MediaOperationType.contactSheet)) return;
 
     try {
       await mediaToolsService.generateContactSheet(
@@ -514,7 +569,7 @@ class ToolsCubit extends Cubit<ToolsState> {
     if (state.selectedFilePath == null) return null;
     final inPath = state.selectedFilePath!;
 
-    _beginOperation(MediaOperationType.detectSilences);
+    if (!_beginOperation(MediaOperationType.detectSilences)) return null;
 
     try {
       final res = await mediaToolsService.detectSilences(
@@ -539,22 +594,25 @@ class ToolsCubit extends Cubit<ToolsState> {
     if (state.selectedFilePath == null) return;
     final inPath = state.selectedFilePath!;
     final dir = p.dirname(inPath);
-    final ext = p.extension(inPath);
+    final hasVideo = state.analysis?.isVideo == true;
+    final ext = hasVideo ? '.mp4' : p.extension(inPath);
     final base = p.basenameWithoutExtension(inPath);
     final outPath = await _nextAvailableOutputPath(
       p.join(dir, '${base}_no_silence$ext'),
     );
 
-    _beginOperation(MediaOperationType.removeSilences);
+    if (!_beginOperation(MediaOperationType.removeSilences)) return;
 
     try {
       await mediaToolsService.removeSilences(
         inputPath: inPath,
         outputPath: outPath,
+        hasVideo: hasVideo,
         noiseDb: noiseDb,
         minDurationSec: minDurationSec,
         durationSeconds: state.analysis?.durationSeconds,
         onProgress: _onProgress,
+        onEncoderChanged: _onEncoderChanged,
       );
       _completeOperation(resultPath: outPath);
     } catch (e) {
@@ -563,7 +621,7 @@ class ToolsCubit extends Cubit<ToolsState> {
   }
 
   void clearSelection() {
-    if (state.isProcessing) return;
+    if (state.isProcessing || state.isAnalyzing) return;
     emit(const ToolsState());
   }
 

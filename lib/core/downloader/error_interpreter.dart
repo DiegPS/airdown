@@ -1,11 +1,13 @@
 abstract class DownloadException implements Exception {
   final String rawError;
   final int exitCode;
+  final String code;
   final String userFriendlyMessage;
 
   const DownloadException({
     required this.rawError,
     required this.exitCode,
+    required this.code,
     required this.userFriendlyMessage,
   });
 
@@ -17,6 +19,7 @@ class OutdatedExtractorException extends DownloadException {
   const OutdatedExtractorException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'outdatedExtractor',
     super.userFriendlyMessage = 'El motor de compatibilidad parece estar desactualizado. AirDown buscará una actualización automáticamente.',
   });
 }
@@ -25,6 +28,7 @@ class PrivateVideoException extends DownloadException {
   const PrivateVideoException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'privateVideo',
     super.userFriendlyMessage =
         'Este video es privado o requiere permisos de acceso especiales.',
   });
@@ -34,6 +38,7 @@ class VideoUnavailableException extends DownloadException {
   const VideoUnavailableException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'unavailableVideo',
     super.userFriendlyMessage = 'El video o contenido ya no está disponible (ha sido eliminado o retirado).',
   });
 }
@@ -42,6 +47,7 @@ class GeoBlockedException extends DownloadException {
   const GeoBlockedException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'geoBlocked',
     super.userFriendlyMessage =
         'Este contenido está bloqueado en tu región geográfica.',
   });
@@ -51,6 +57,7 @@ class LoginRequiredException extends DownloadException {
   const LoginRequiredException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'loginRequired',
     super.userFriendlyMessage =
         'El contenido requiere iniciar sesión o verificación de edad.',
   });
@@ -60,6 +67,7 @@ class NetworkException extends DownloadException {
   const NetworkException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'network',
     super.userFriendlyMessage =
         'Ocurrió un error de conexión a internet durante la operación.',
   });
@@ -69,6 +77,7 @@ class UnsupportedUrlException extends DownloadException {
   const UnsupportedUrlException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'unsupportedUrl',
     super.userFriendlyMessage =
         'El enlace ingresado no es compatible o no es válido.',
   });
@@ -78,6 +87,7 @@ class UnknownDownloadException extends DownloadException {
   const UnknownDownloadException({
     required super.rawError,
     required super.exitCode,
+    super.code = 'unknown',
     super.userFriendlyMessage =
         'Ocurrió un error inesperado al procesar la descarga.',
   });
@@ -90,13 +100,12 @@ class ErrorInterpreter {
     final lower = stderr.toLowerCase();
 
     // 1. Outdated Extractor / Signature / NSIG / JS Challenge
-    if (lower.contains('nsig') ||
-        lower.contains('signature extraction') ||
-        lower.contains('player response') ||
-        lower.contains('challenge error') ||
-        lower.contains('yt initial data') ||
-        lower.contains('extractor error') ||
-        lower.contains('unable to extract')) {
+    if (lower.contains('nsig extraction failed') ||
+        lower.contains('signature extraction failed') ||
+        lower.contains('signature solving failed') ||
+        lower.contains('failed to decrypt signature') ||
+        lower.contains('javascript challenge failed') ||
+        lower.contains('js challenge failed')) {
       return OutdatedExtractorException(rawError: stderr, exitCode: exitCode);
     }
 

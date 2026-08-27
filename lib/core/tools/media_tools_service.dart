@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../components/hardware_capability_detector.dart';
 import '../components/process_runner.dart';
+import '../diagnostics/app_diagnostics.dart';
 import 'media_analysis_model.dart';
 
 typedef HardwareCapabilitiesProvider = Future<HardwareCapabilities> Function();
@@ -92,7 +93,12 @@ class MediaToolsService {
     return _hardwareCapabilitiesFuture ??= () async {
       try {
         return await hardwareCapabilitiesProvider?.call();
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'tools.hardware_capabilities_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
         return null;
       }
     }();
@@ -270,11 +276,25 @@ class MediaToolsService {
           '/F',
         ]).timeout(const Duration(seconds: 2));
         return;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'tools.taskkill_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'pid': process.pid},
+        );
+      }
     }
     try {
       process.kill(ProcessSignal.sigkill);
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'tools.direct_kill_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'pid': process.pid},
+      );
+    }
   }
 
   _HardwareEncoder? _selectHardwareEncoder(HardwareCapabilities? capabilities) {
@@ -331,7 +351,11 @@ class MediaToolsService {
     final fileSize = await file.length();
     final fileName = p.basename(filePath);
 
-    final res = await processRunner.run(ffprobeExecutablePath, [
+    if (_activeProcess != null) {
+      throw StateError('Ya hay una operación multimedia en ejecución.');
+    }
+    _cancelRequested = false;
+    final process = await processRunner.start(ffprobeExecutablePath, [
       '-v',
       'error',
       '-show_format',
@@ -340,6 +364,22 @@ class MediaToolsService {
       'json',
       filePath,
     ]);
+    _activeProcess = process;
+    ProcessResult res;
+    try {
+      final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+      final stderrFuture = process.stderr.transform(utf8.decoder).join();
+      final exitCode = await process.exitCode;
+      res = ProcessResult(
+        process.pid,
+        exitCode,
+        await stdoutFuture,
+        await stderrFuture,
+      );
+      if (_cancelRequested) throw const MediaOperationCancelledException();
+    } finally {
+      if (identical(_activeProcess, process)) _activeProcess = null;
+    }
 
     if (res.exitCode != 0) {
       throw Exception('FFprobe falló al analizar el archivo: ${res.stderr}');
@@ -712,24 +752,111 @@ class MediaToolsService {
   Future<void> removeSilences({
     required String inputPath,
     required String outputPath,
+    bool hasVideo = false,
     double noiseDb = -30,
     double minDurationSec = 1.0,
     double? durationSeconds,
     MediaProgressCallback? onProgress,
+    MediaEncoderCallback? onEncoderChanged,
   }) async {
-    final res = await _executeFfmpeg(
-      [
+    if (!hasVideo) {
+      final res = await _executeFfmpeg(
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-af',
+          'silenceremove=stop_periods=-1:stop_duration=$minDurationSec:stop_threshold=${noiseDb}dB',
+          outputPath,
+        ],
+        durationSeconds: durationSeconds,
+        onProgress: onProgress,
+      );
+      if (res.exitCode != 0) {
+        throw Exception('Error al eliminar silencios: ${res.stderr}');
+      }
+      return;
+    }
+
+    final silenceResult = await detectSilences(
+      inputPath: inputPath,
+      noiseDb: noiseDb,
+      minDurationSec: minDurationSec,
+      durationSeconds: durationSeconds,
+      onProgress: onProgress == null
+          ? null
+          : (progress) => onProgress(
+              MediaOperationProgress(
+                fraction: progress.fraction * 0.2,
+                processedSeconds: progress.processedSeconds,
+                totalSeconds: progress.totalSeconds,
+                speed: progress.speed,
+                frame: progress.frame,
+                totalSizeBytes: progress.totalSizeBytes,
+              ),
+            ),
+    );
+
+    if (silenceResult.intervals.isEmpty) {
+      final copyResult = await _executeFfmpeg(
+        ['-y', '-i', inputPath, '-map', '0', '-c', 'copy', outputPath],
+        durationSeconds: durationSeconds,
+        onProgress: onProgress,
+      );
+      if (copyResult.exitCode != 0) {
+        throw Exception(
+          'Error al copiar el archivo sin silencios detectados: ${copyResult.stderr}',
+        );
+      }
+      return;
+    }
+
+    String keepExpression(String clock) {
+      final removed = silenceResult.intervals
+          .map(
+            (interval) =>
+                'between($clock\\,${interval.startSeconds.toStringAsFixed(6)}\\,${interval.endSeconds.toStringAsFixed(6)})',
+          )
+          .join('+');
+      return 'not($removed)';
+    }
+
+    final videoExpression = keepExpression('t');
+    final audioExpression = keepExpression('t');
+    final expectedDuration = durationSeconds == null
+        ? null
+        : (durationSeconds - silenceResult.totalSilenceSeconds).clamp(
+            0.01,
+            durationSeconds,
+          );
+    final res = await _runVideoTranscode(
+      argumentsBeforeEncoder: [
         '-y',
         '-i',
         inputPath,
-        '-af',
-        'silenceremove=stop_periods=-1:stop_duration=$minDurationSec:stop_threshold=${noiseDb}dB',
-        '-c:v',
-        'copy',
-        outputPath,
+        '-filter_complex',
+        '[0:v:0]select=$videoExpression,setpts=N/FRAME_RATE/TB[v];'
+            '[0:a:0]aselect=$audioExpression,asetpts=N/SR/TB[a]',
+        '-map',
+        '[v]',
+        '-map',
+        '[a]',
       ],
-      durationSeconds: durationSeconds,
-      onProgress: onProgress,
+      argumentsAfterEncoder: ['-c:a', 'aac', '-b:a', '192k', outputPath],
+      durationSeconds: expectedDuration,
+      onProgress: onProgress == null
+          ? null
+          : (progress) => onProgress(
+              MediaOperationProgress(
+                fraction: 0.2 + progress.fraction * 0.8,
+                processedSeconds: progress.processedSeconds,
+                totalSeconds: progress.totalSeconds,
+                speed: progress.speed,
+                frame: progress.frame,
+                totalSizeBytes: progress.totalSizeBytes,
+              ),
+            ),
+      onEncoderChanged: onEncoderChanged,
     );
     if (res.exitCode != 0) {
       throw Exception('Error al eliminar silencios: ${res.stderr}');

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/downloader/download_job.dart';
@@ -16,8 +15,13 @@ enum QueueFilter { all, active, completed, failed }
 
 class QueueView extends StatefulWidget {
   final void Function(String filePath)? onNavigateToTools;
+  final VoidCallback? onNavigateToDownloads;
 
-  const QueueView({super.key, this.onNavigateToTools});
+  const QueueView({
+    super.key,
+    this.onNavigateToTools,
+    this.onNavigateToDownloads,
+  });
 
   @override
   State<QueueView> createState() => _QueueViewState();
@@ -27,19 +31,39 @@ class _QueueViewState extends State<QueueView> {
   QueueFilter _filter = QueueFilter.all;
 
   void _openFileLocation(String filePath) async {
-    final file = File(filePath);
-    final dir = file.parent.path;
-    final uri = Uri.directory(dir);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
+    try {
+      final dir = File(filePath).parent;
+      final opened =
+          await dir.exists() &&
+          await canLaunchUrl(Uri.directory(dir.path)) &&
+          await launchUrl(Uri.directory(dir.path));
+      if (!opened && mounted) _showOpenFailure(folder: true);
+    } catch (_) {
+      if (mounted) _showOpenFailure(folder: true);
     }
   }
 
   Future<void> _openFile(String filePath) async {
-    final file = File(filePath);
-    if (!await file.exists()) return;
-    final uri = Uri.file(file.path, windows: Platform.isWindows);
-    if (await canLaunchUrl(uri)) await launchUrl(uri);
+    try {
+      final file = File(filePath);
+      final uri = Uri.file(file.path, windows: Platform.isWindows);
+      final opened =
+          await file.exists() &&
+          await canLaunchUrl(uri) &&
+          await launchUrl(uri);
+      if (!opened && mounted) _showOpenFailure(folder: false);
+    } catch (_) {
+      if (mounted) _showOpenFailure(folder: false);
+    }
+  }
+
+  void _showOpenFailure({required bool folder}) {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(folder ? l10n.openFolderFailed : l10n.openFileFailed),
+      ),
+    );
   }
 
   @override
@@ -88,7 +112,8 @@ class _QueueViewState extends State<QueueView> {
                     children: [
                       Text(
                         l10n.downloadQueue,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           color: AirDownTheme.of(context).textPrimary,
@@ -102,7 +127,8 @@ class _QueueViewState extends State<QueueView> {
                           state.completedCount,
                           state.jobs.length,
                         ),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -188,7 +214,8 @@ class _QueueViewState extends State<QueueView> {
                                 QueueFilter.completed => l10n.filterCompleted,
                                 QueueFilter.failed => l10n.filterFailed,
                               },
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 color: isSelected
                                     ? AirDownTheme.of(context).accentTeal
@@ -262,7 +289,8 @@ class _QueueViewState extends State<QueueView> {
                               _filter == QueueFilter.all
                                   ? l10n.emptyQueue
                                   : l10n.emptyFilter,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
                                 color: AirDownTheme.of(context).textPrimary,
@@ -270,12 +298,27 @@ class _QueueViewState extends State<QueueView> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              l10n.emptyQueueHint,
-                              style: GoogleFonts.plusJakartaSans(
+                              _filter == QueueFilter.all
+                                  ? l10n.emptyQueueHint
+                                  : l10n.emptyFilterHint,
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
                             ),
+                            if (_filter == QueueFilter.all &&
+                                widget.onNavigateToDownloads != null) ...[
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                onPressed: widget.onNavigateToDownloads,
+                                icon: const Icon(
+                                  Icons.add_link_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(l10n.goToDownloads),
+                              ),
+                            ],
                           ],
                         ),
                       )
@@ -298,8 +341,11 @@ class _QueueViewState extends State<QueueView> {
                                   onRetry: () => downloadCubit.retryJob(job.id),
                                   onRemove: () =>
                                       downloadCubit.removeJob(job.id),
-                                  onOpenFolder: () =>
-                                      _openFileLocation(job.outputPath),
+                                  onOpenFolder: () => _openFileLocation(
+                                    job.outputPaths.length > 1
+                                        ? job.outputPaths[1]
+                                        : job.outputPath,
+                                  ),
                                   onOpenFile: () => _openFile(job.outputPath),
                                   onOpenInTools: () {
                                     context
@@ -327,8 +373,11 @@ class _QueueViewState extends State<QueueView> {
                                   onRetry: () => downloadCubit.retryJob(job.id),
                                   onRemove: () =>
                                       downloadCubit.removeJob(job.id),
-                                  onOpenFolder: () =>
-                                      _openFileLocation(job.outputPath),
+                                  onOpenFolder: () => _openFileLocation(
+                                    job.outputPaths.length > 1
+                                        ? job.outputPaths[1]
+                                        : job.outputPath,
+                                  ),
                                   onOpenFile: () => _openFile(job.outputPath),
                                   onOpenInTools: () {
                                     context

@@ -57,6 +57,19 @@ class MockHardwareRunner implements ProcessRunner {
 
 void main() {
   group('HardwareCapabilityDetector Unit Tests', () {
+    test('persists and restores detected capabilities', () {
+      const original = HardwareCapabilities(
+        gpuModelName: 'NVIDIA GeForce RTX',
+        nvencH264: true,
+        nvencHevc: true,
+        hwaccels: ['cuda', 'd3d11va'],
+      );
+
+      final restored = HardwareCapabilities.fromJson(original.toJson());
+
+      expect(restored, original);
+    });
+
     test('detects NVIDIA NVENC acceleration when probe succeeds', () async {
       const mockEncoders = '''
       V..... h264_nvenc           NVIDIA NVENC H.264 encoder (codec h264)

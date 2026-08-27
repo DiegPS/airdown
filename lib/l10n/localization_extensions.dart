@@ -25,4 +25,47 @@ extension AirDownLocalizations on AppLocalizations {
       _ => recipe.name,
     };
   }
+
+  String downloadFailure(String? code, String fallback) {
+    return switch (code) {
+      'outdatedExtractor' => errorOutdatedExtractor,
+      'privateVideo' => errorPrivateVideo,
+      'unavailableVideo' => errorUnavailableVideo,
+      'geoBlocked' => errorGeoBlocked,
+      'loginRequired' => errorLoginRequired,
+      'network' => errorNetwork,
+      'unsupportedUrl' => errorUnsupportedUrl,
+      'unknown' => errorUnknownDownload,
+      'outputMissing' => errorOutputMissing,
+      'subtitleBurnFailed' => errorSubtitleBurnFailed,
+      'verificationFailed' => errorVerificationFailed,
+      'extractorRepairFailed' => errorExtractorRepairFailed,
+      'repairingExtractor' => repairingExtractor,
+      'downloadInterrupted' => errorDownloadInterrupted,
+      _ => fallback.length <= 240 ? fallback : errorUnknownDownload,
+    };
+  }
+
+  String toolFailure(String? code) {
+    return switch (code) {
+      'cancelled' || 'analysisCancelled' => analysisCancelled,
+      'analysisFailed' => toolErrorAnalyze,
+      _ => toolErrorProcess,
+    };
+  }
+
+  String componentFailure(String? code) {
+    return switch (code) {
+      'updateFailed' => componentUpdateError,
+      'rollbackFailed' => componentRollbackError,
+      _ => componentInstallError,
+    };
+  }
+
+  String inspectionFailure(String? code) {
+    return switch (code) {
+      'engineInstallFailed' => inspectionEngineInstallFailed,
+      _ => inspectionFailed,
+    };
+  }
 }

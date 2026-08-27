@@ -68,6 +68,24 @@ class AppLocalizationsEs extends AppLocalizations {
       'Hay una herramienta multimedia procesando un archivo. Debe detenerse antes de cerrar AirDown.';
 
   @override
+  String activeCloseOperationsMessage(String operations) {
+    return 'AirDown tiene operaciones en curso: $operations. Se guardará el estado y se detendrán de forma segura antes de cerrar.';
+  }
+
+  @override
+  String get closeOperationDownloads => 'descargas';
+
+  @override
+  String get closeOperationMediaTool => 'herramienta multimedia';
+
+  @override
+  String get closeOperationInspection => 'inspección de enlace';
+
+  @override
+  String get closeOperationComponents =>
+      'instalación o actualización de componentes';
+
+  @override
   String activeDownloadsAndToolMessage(int count) {
     return 'Hay $count descargas activas y una herramienta multimedia procesando. Las descargas pueden pausarse; la herramienta se detendrá.';
   }
@@ -355,6 +373,42 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get installAndContinue => 'Instalar y continuar';
+
+  @override
+  String get setupAirDownTitle => 'Prepara AirDown';
+
+  @override
+  String get setupAirDownDescription =>
+      'AirDown instalará los motores locales que necesita para descargar, combinar y procesar contenido. No tendrás que configurar nada manualmente.';
+
+  @override
+  String get installRecommendedEngines => 'Instalar motores recomendados';
+
+  @override
+  String get installingRecommendedEngines => 'Preparando motores…';
+
+  @override
+  String get chooseComponents => 'Elegir componentes';
+
+  @override
+  String get notNow => 'Ahora no';
+
+  @override
+  String get installing => 'Instalando';
+
+  @override
+  String installingComponentProgress(String component, int progress) {
+    return 'Instalando $component… $progress%';
+  }
+
+  @override
+  String get goToDownloads => 'Ir a Descargas';
+
+  @override
+  String get openComponents => 'Abrir Componentes';
+
+  @override
+  String get emptyFilterHint => 'Cambia el filtro para ver otras descargas.';
 
   @override
   String get updateRequired => 'Actualización requerida';
@@ -819,10 +873,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get recommendRemuxDescription =>
-      'Cambia de contenedor MKV a MP4 universal en segundos sin pérdida de calidad.';
+      'Los códecs detectados son compatibles con MP4; cambia el contenedor sin recodificar ni perder calidad.';
 
   @override
-  String get recommendRemuxBadge => 'Recomendado · Instantáneo';
+  String get recommendRemuxBadge => 'Compatible · Sin pérdida';
 
   @override
   String get recommendRemuxAction => 'Remux a MP4';
@@ -866,10 +920,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get recommendNormalizeAudioOnlyDescription =>
-      'Aplica el estándar broadcast EBU R128 (-14 LUFS) para evitar picos y partes bajas.';
+      'Normaliza a -14 LUFS para reproducción consistente en plataformas online y limita los picos a -1.5 dBTP.';
 
   @override
-  String get recommendNormalizeBadge => 'EBU R128';
+  String get recommendNormalizeBadge => 'Loudnorm · -14 LUFS';
 
   @override
   String get recommendNormalizeAction => 'Normalizar';
@@ -955,6 +1009,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get localFilePath => 'Ruta del archivo local:';
+
+  @override
+  String get localFilePathExample => 'C:\\Videos\\archivo.mp4...';
 
   @override
   String get loadAndOpen => 'Cargar y abrir';
@@ -1106,4 +1163,133 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get localPathHint =>
       'Pega la ruta de un archivo local (ej. C:\\\\Videos\\\\stream.mkv)...';
+
+  @override
+  String producedFileCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count archivos generados',
+      one: '1 archivo generado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get errorOutdatedExtractor =>
+      'El motor de compatibilidad necesita actualizarse. AirDown lo intentará automáticamente.';
+
+  @override
+  String get errorPrivateVideo =>
+      'Este video es privado o requiere permisos especiales.';
+
+  @override
+  String get errorUnavailableVideo => 'El contenido ya no está disponible.';
+
+  @override
+  String get errorGeoBlocked => 'Este contenido está bloqueado en tu región.';
+
+  @override
+  String get errorLoginRequired =>
+      'El contenido requiere iniciar sesión o verificar la edad.';
+
+  @override
+  String get errorNetwork => 'Ocurrió un problema de conexión a internet.';
+
+  @override
+  String get errorUnsupportedUrl =>
+      'El enlace no es compatible o no es válido.';
+
+  @override
+  String get errorUnknownDownload => 'La descarga no pudo completarse.';
+
+  @override
+  String get errorDownloadInterrupted =>
+      'La comunicación con el motor de descargas terminó inesperadamente. Puedes reintentar la descarga.';
+
+  @override
+  String get errorOutputMissing =>
+      'El motor terminó sin producir el archivo esperado.';
+
+  @override
+  String get errorSubtitleBurnFailed =>
+      'No se pudieron integrar los subtítulos en el video.';
+
+  @override
+  String get errorVerificationFailed =>
+      'El archivo producido no superó la verificación de integridad.';
+
+  @override
+  String get errorExtractorRepairFailed =>
+      'No se pudo actualizar el motor de descargas.';
+
+  @override
+  String get repairingExtractor =>
+      'Actualizando el motor y reintentando automáticamente...';
+
+  @override
+  String get invalidTimestamp =>
+      'Usa un tiempo válido, por ejemplo 00:30 o 01:02:15.';
+
+  @override
+  String get endMustFollowStart =>
+      'El tiempo final debe ser posterior al tiempo inicial.';
+
+  @override
+  String get invalidPositiveDuration =>
+      'La duración debe ser un número mayor que cero.';
+
+  @override
+  String get invalidPlaylistRange => 'Usa un rango válido, por ejemplo 1:20.';
+
+  @override
+  String get filePathRequired => 'Selecciona o pega la ruta de un archivo.';
+
+  @override
+  String get fileDoesNotExist => 'El archivo seleccionado ya no existe.';
+
+  @override
+  String get cancelAnalysis => 'Cancelar análisis';
+
+  @override
+  String get analysisCancelled => 'Análisis cancelado.';
+
+  @override
+  String get toolErrorAnalyze => 'No se pudo analizar el archivo.';
+
+  @override
+  String get toolErrorProcess => 'La operación multimedia no pudo completarse.';
+
+  @override
+  String get componentInstallError => 'No se pudo instalar el componente.';
+
+  @override
+  String get componentUpdateError =>
+      'No se pudieron consultar algunas actualizaciones.';
+
+  @override
+  String get componentRollbackError =>
+      'No se pudo restaurar la versión anterior.';
+
+  @override
+  String get inspectionFailed => 'No se pudo inspeccionar el enlace.';
+
+  @override
+  String get inspectionEngineInstallFailed =>
+      'No se pudo instalar el motor necesario para inspeccionar el enlace.';
+
+  @override
+  String get openFileFailed =>
+      'No se pudo abrir el archivo. Es posible que haya sido movido o eliminado.';
+
+  @override
+  String get openFolderFailed => 'No se pudo abrir la carpeta de destino.';
+
+  @override
+  String get recipesRequireInspection =>
+      'Inspecciona primero un enlace para usar esta receta.';
+
+  @override
+  String get errorDetailsAvailableInLog =>
+      'Los detalles técnicos se guardaron en el registro de diagnóstico.';
 }

@@ -38,6 +38,7 @@ class Preset extends Equatable {
   final VideoCompatibility? compatibility;
   final String containerExtension;
   final String? audioCodec;
+  final bool preserveOriginalExtension;
 
   const Preset({
     required this.id,
@@ -47,6 +48,7 @@ class Preset extends Equatable {
     this.compatibility,
     required this.containerExtension,
     this.audioCodec,
+    this.preserveOriginalExtension = false,
   });
 
   static const videoBestQuality4K = Preset(
@@ -55,7 +57,7 @@ class Preset extends Equatable {
     type: PresetType.video,
     videoQuality: VideoQuality.ultra4k,
     compatibility: VideoCompatibility.bestQuality,
-    containerExtension: 'mp4',
+    containerExtension: 'mkv',
   );
 
   static const videoBestQuality1440p = Preset(
@@ -64,7 +66,7 @@ class Preset extends Equatable {
     type: PresetType.video,
     videoQuality: VideoQuality.quad1440p,
     compatibility: VideoCompatibility.bestQuality,
-    containerExtension: 'mp4',
+    containerExtension: 'mkv',
   );
 
   static const videoCompatibility1080p = Preset(
@@ -122,12 +124,14 @@ class Preset extends Equatable {
     id: 'audio_original',
     label: 'Audio Original Sin Conversión',
     type: PresetType.audio,
-    containerExtension: 'm4a',
+    containerExtension: 'source',
+    preserveOriginalExtension: true,
   );
 
   static const List<Preset> standardPresets = [
     videoCompatibility1080p,
     videoBestQuality4K,
+    videoBestQuality1440p,
     videoCompatibility720p,
     videoCompact480p,
     audioMp3,
@@ -144,6 +148,7 @@ class Preset extends Equatable {
     'compatibility': compatibility?.name,
     'containerExtension': containerExtension,
     'audioCodec': audioCodec,
+    'preserveOriginalExtension': preserveOriginalExtension,
   };
 
   factory Preset.fromJson(Map<String, dynamic> json) {
@@ -167,6 +172,8 @@ class Preset extends Equatable {
           : null,
       containerExtension: json['containerExtension'] as String? ?? 'mp4',
       audioCodec: json['audioCodec'] as String?,
+      preserveOriginalExtension:
+          json['preserveOriginalExtension'] as bool? ?? false,
     );
   }
 
@@ -179,6 +186,7 @@ class Preset extends Equatable {
     compatibility,
     containerExtension,
     audioCodec,
+    preserveOriginalExtension,
   ];
 }
 
@@ -249,7 +257,7 @@ class PresetEngine {
 
     if (preset.compatibility == VideoCompatibility.bestCompatibility) {
       // Prioritize H.264 (mp4) + AAC (m4a) for universal compatibility
-      return 'bv*[height<=$height][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=$height][ext=mp4]+ba[ext=m4a]/b[height<=$height][ext=mp4]/bv*[height<=$height]+ba/b[height<=$height]';
+      return 'bv*[height<=$height][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=$height][vcodec^=h264]+ba[acodec^=aac]/b[height<=$height][ext=mp4][vcodec^=avc1]';
     }
 
     // Best quality (VP9 / AV1 / Opus)
@@ -314,8 +322,11 @@ class PresetEngine {
       ...outputArguments,
       if (!concatPlaylist && playlistItems == null) '--no-playlist',
       '--newline',
+      '--progress',
       '--progress-template',
       '%(progress.downloaded_bytes)s/%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s',
+      '--print',
+      'after_move:__AIRDOWN_FILE__%(filepath)s',
     ];
 
     if (ffmpegLocation != null && ffmpegLocation.isNotEmpty) {
@@ -352,6 +363,11 @@ class PresetEngine {
 
     if (splitChapters) {
       args.add('--split-chapters');
+      final chapterDirectory = buildChapterOutputDirectory(outputPath);
+      args.addAll([
+        '-o',
+        'chapter:${p.join(chapterDirectory, '%(section_number)03d - %(section_title)s.%(ext)s')}',
+      ]);
     }
 
     if (concatPlaylist) {
@@ -396,7 +412,10 @@ class PresetEngine {
       args.add('-x');
       if (preset.audioCodec != null && preset.audioCodec!.isNotEmpty) {
         args.addAll(['--audio-format', preset.audioCodec!]);
-        args.addAll(['--audio-quality', '0']);
+        args.addAll([
+          '--audio-quality',
+          preset.audioCodec == 'mp3' ? '320K' : '0',
+        ]);
       }
     } else {
       final ext = audioMultiStreams ? 'mkv' : preset.containerExtension;
@@ -404,6 +423,11 @@ class PresetEngine {
     }
 
     return args;
+  }
+
+  String buildChapterOutputDirectory(String outputPath) {
+    final baseName = p.basenameWithoutExtension(outputPath);
+    return p.join(p.dirname(outputPath), '$baseName - Chapters');
   }
 
   List<String> buildRecipeArguments(

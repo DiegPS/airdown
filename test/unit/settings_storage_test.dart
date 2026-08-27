@@ -30,6 +30,48 @@ void main() {
     expect(state.themePreference, AppThemePreference.system);
   });
 
+  test('sanitizes incompatible values from older settings files', () {
+    final state = SettingsState.fromJson({
+      'downloadDirectory': 42,
+      'maxConcurrentDownloads': 'many',
+      'turboFragments': 999,
+      'browserCookies': 'netscape',
+      'rateLimit': 'unlimited',
+      'autoSponsorBlock': 'yes',
+      'autoEmbedSubtitles': 1,
+      'enableDownloadArchive': null,
+      'defaultSubtitleLanguage': '',
+    }, fallbackDownloadDirectory: 'D:/SafeDownloads');
+
+    expect(state.downloadDirectory, 'D:/SafeDownloads');
+    expect(state.maxConcurrentDownloads, 3);
+    expect(state.turboFragments, 4);
+    expect(state.browserCookies, 'none');
+    expect(state.rateLimit, 'none');
+    expect(state.autoSponsorBlock, isFalse);
+    expect(state.autoEmbedSubtitles, isFalse);
+    expect(state.enableDownloadArchive, isTrue);
+    expect(state.defaultSubtitleLanguage, 'es,en');
+  });
+
+  test(
+    'rejects concurrency values outside the supported 1 to 6 range',
+    () async {
+      final queue = MockDownloadQueueService();
+      final cubit = SettingsCubit(
+        initialDownloadDir: 'C:/Downloads',
+        queueService: queue,
+        storage: storage,
+      );
+
+      cubit.setMaxConcurrentDownloads(7);
+
+      expect(cubit.state.maxConcurrentDownloads, 3);
+      verifyNever(() => queue.setMaxConcurrentDownloads(any()));
+      await cubit.close();
+    },
+  );
+
   test('persists settings and restores them on the next cubit', () async {
     final queue = MockDownloadQueueService();
     when(() => queue.setMaxConcurrentDownloads(any())).thenReturn(null);

@@ -40,12 +40,34 @@ class SettingsState extends Equatable {
     this.enableDownloadArchive = true,
   });
 
-  factory SettingsState.fromJson(Map<String, dynamic> json) {
+  factory SettingsState.fromJson(
+    Map<String, dynamic> json, {
+    String fallbackDownloadDirectory = 'C:\\Downloads',
+  }) {
+    const validFragments = {1, 2, 4, 8, 16};
+    const validBrowsers = {
+      'none',
+      'edge',
+      'chrome',
+      'firefox',
+      'brave',
+      'opera',
+    };
+    const validRateLimits = {'none', '5M', '10M', '25M'};
+    final rawDirectory = json['downloadDirectory'];
+    final rawConcurrency = json['maxConcurrentDownloads'];
+    final rawFragments = json['turboFragments'];
+    final rawBrowser = json['browserCookies'];
+    final rawRateLimit = json['rateLimit'];
+    final rawSubtitleLanguage = json['defaultSubtitleLanguage'];
     return SettingsState(
       downloadDirectory:
-          json['downloadDirectory'] as String? ?? 'C:\\Downloads',
-      maxConcurrentDownloads:
-          (json['maxConcurrentDownloads'] as num?)?.toInt().clamp(1, 6) ?? 3,
+          rawDirectory is String && rawDirectory.trim().isNotEmpty
+          ? rawDirectory
+          : fallbackDownloadDirectory,
+      maxConcurrentDownloads: rawConcurrency is num
+          ? rawConcurrency.toInt().clamp(1, 6)
+          : 3,
       themePreference: AppThemePreference.values.firstWhere(
         (value) => value.name == json['themePreference'],
         orElse: () => AppThemePreference.system,
@@ -54,14 +76,30 @@ class SettingsState extends Equatable {
         (value) => value.name == json['language'],
         orElse: () => AppLanguage.es,
       ),
-      turboFragments: (json['turboFragments'] as num?)?.toInt() ?? 4,
-      browserCookies: json['browserCookies'] as String? ?? 'none',
-      autoSponsorBlock: json['autoSponsorBlock'] as bool? ?? false,
-      autoEmbedSubtitles: json['autoEmbedSubtitles'] as bool? ?? false,
+      turboFragments:
+          rawFragments is num && validFragments.contains(rawFragments.toInt())
+          ? rawFragments.toInt()
+          : 4,
+      browserCookies: rawBrowser is String && validBrowsers.contains(rawBrowser)
+          ? rawBrowser
+          : 'none',
+      autoSponsorBlock: json['autoSponsorBlock'] is bool
+          ? json['autoSponsorBlock'] as bool
+          : false,
+      autoEmbedSubtitles: json['autoEmbedSubtitles'] is bool
+          ? json['autoEmbedSubtitles'] as bool
+          : false,
       defaultSubtitleLanguage:
-          json['defaultSubtitleLanguage'] as String? ?? 'es,en',
-      rateLimit: json['rateLimit'] as String? ?? 'none',
-      enableDownloadArchive: json['enableDownloadArchive'] as bool? ?? true,
+          rawSubtitleLanguage is String && rawSubtitleLanguage.trim().isNotEmpty
+          ? rawSubtitleLanguage
+          : 'es,en',
+      rateLimit:
+          rawRateLimit is String && validRateLimits.contains(rawRateLimit)
+          ? rawRateLimit
+          : 'none',
+      enableDownloadArchive: json['enableDownloadArchive'] is bool
+          ? json['enableDownloadArchive'] as bool
+          : true,
     );
   }
 
@@ -149,7 +187,10 @@ class SettingsCubit extends Cubit<SettingsState> {
   Future<void> load() async {
     final storedJson = await storage?.load();
     if (storedJson == null) return;
-    final stored = SettingsState.fromJson(storedJson);
+    final stored = SettingsState.fromJson(
+      storedJson,
+      fallbackDownloadDirectory: state.downloadDirectory,
+    );
     emit(stored);
     queueService?.setMaxConcurrentDownloads(stored.maxConcurrentDownloads);
   }
@@ -178,7 +219,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void setMaxConcurrentDownloads(int count) {
-    if (count < 1 || count > 10) return;
+    if (count < 1 || count > 6) return;
     _update(state.copyWith(maxConcurrentDownloads: count));
     queueService?.setMaxConcurrentDownloads(count);
   }
@@ -192,10 +233,21 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void setTurboFragments(int threads) {
+    if (!const {1, 2, 4, 8, 16}.contains(threads)) return;
     _update(state.copyWith(turboFragments: threads));
   }
 
   void setBrowserCookies(String browser) {
+    if (!const {
+      'none',
+      'edge',
+      'chrome',
+      'firefox',
+      'brave',
+      'opera',
+    }.contains(browser)) {
+      return;
+    }
     _update(state.copyWith(browserCookies: browser));
   }
 
@@ -212,6 +264,7 @@ class SettingsCubit extends Cubit<SettingsState> {
   }
 
   void setRateLimit(String limit) {
+    if (!const {'none', '5M', '10M', '25M'}.contains(limit)) return;
     _update(state.copyWith(rateLimit: limit));
   }
 

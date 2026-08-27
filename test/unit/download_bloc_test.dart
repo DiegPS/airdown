@@ -172,6 +172,69 @@ void main() {
     );
 
     test(
+      'ignores a second download request while the first is resolving',
+      () async {
+        const sampleMedia = MediaInfo(
+          id: 'double-click',
+          title: 'Only once',
+          url: 'https://example.com/only-once',
+        );
+        final requirements = Completer<List<ComponentType>>();
+        when(() => mockManager.checkMissingRequirements(any()))
+            .thenAnswer((_) => requirements.future);
+        when(() => mockQueueService.addJob(any())).thenReturn(null);
+
+        final first = downloadCubit.requestDownload(
+          mediaInfo: sampleMedia,
+          preset: Preset.videoCompatibility720p,
+          outputDir: 'C:/Downloads',
+        );
+        await Future<void>.delayed(Duration.zero);
+        final second = downloadCubit.requestDownload(
+          mediaInfo: sampleMedia,
+          preset: Preset.videoCompatibility720p,
+          outputDir: 'C:/Downloads',
+        );
+        requirements.complete([]);
+
+        expect(await first, isTrue);
+        expect(await second, isFalse);
+        verify(() => mockQueueService.addJob(any())).called(1);
+      },
+    );
+
+    test('adds a selected playlist atomically as one queue batch', () async {
+      when(() => mockQueueService.addPlaylistJobs(any())).thenReturn(null);
+      const playlist = MediaInfo(
+        id: 'batch',
+        title: 'Batch playlist',
+        url: 'https://example.com/playlist',
+        isPlaylist: true,
+        playlistEntries: [
+          PlaylistEntry(id: 'one', title: 'Same title'),
+          PlaylistEntry(id: 'two', title: 'Same title'),
+        ],
+      );
+
+      final result = await downloadCubit.requestPlaylistDownload(
+        mediaInfo: playlist,
+        selectedEntries: playlist.playlistEntries!,
+        preset: Preset.videoCompatibility720p,
+        outputDir: 'C:/Downloads',
+      );
+
+      final jobs =
+          verify(() => mockQueueService.addPlaylistJobs(captureAny()))
+                  .captured
+                  .single
+              as List<DownloadJob>;
+      expect(result, isTrue);
+      expect(jobs, hasLength(2));
+      expect(jobs.map((job) => job.outputPath).toSet(), hasLength(2));
+      verifyNever(() => mockQueueService.addJob(any()));
+    });
+
+    test(
       'concatenated playlist creates one job with selected indices',
       () async {
         when(() => mockQueueService.addJob(any())).thenReturn(null);
@@ -232,7 +295,32 @@ void main() {
       final captured =
           verify(() => mockQueueService.addJob(captureAny())).captured.single
               as DownloadJob;
-      expect(captured.outputPath, endsWith('_CON (2).mp4'));
+      expect(captured.outputPath, endsWith('_CON (2).%(ext)s'));
     });
+
+    test(
+      'passes quick recipe metadata and artwork options into the job',
+      () async {
+        when(() => mockQueueService.addJob(any())).thenReturn(null);
+
+        await downloadCubit.requestDownload(
+          mediaInfo: const MediaInfo(
+            id: 'recipe',
+            title: 'Recipe',
+            url: 'https://example.com/recipe',
+          ),
+          preset: Preset.audioMp3,
+          outputDir: 'C:/Downloads',
+          embedMetadata: false,
+          embedThumbnail: true,
+        );
+
+        final captured =
+            verify(() => mockQueueService.addJob(captureAny())).captured.single
+                as DownloadJob;
+        expect(captured.embedMetadata, isFalse);
+        expect(captured.embedThumbnail, isTrue);
+      },
+    );
   });
 }

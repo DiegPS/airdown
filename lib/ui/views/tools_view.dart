@@ -1,19 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/tools/media_analysis_model.dart';
+import '../../core/tools/media_input_validator.dart';
 import '../../core/tools/media_tools_service.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../l10n/localization_extensions.dart';
 import '../../state/tools_cubit.dart';
 import '../../state/component_cubit.dart';
 import '../theme.dart';
 import '../widgets/capability_banner.dart';
+import '../widgets/media_file_inspector.dart';
 
 class ToolsView extends StatefulWidget {
   const ToolsView({super.key});
@@ -28,6 +32,7 @@ class _ToolsViewState extends State<ToolsView> {
   bool _isFocused = false;
   bool _isDragging = false;
   String _selectedCategory = 'all';
+  String? _pathValidationError;
 
   @override
   void initState() {
@@ -48,9 +53,22 @@ class _ToolsViewState extends State<ToolsView> {
 
   void _analyzePath([String? customPath]) {
     final raw = (customPath ?? _pathController.text).trim().replaceAll('"', '');
-    if (raw.isNotEmpty) {
-      context.read<ToolsCubit>().selectAndAnalyzeFile(raw);
+    if (raw.isEmpty) {
+      setState(() {
+        _pathValidationError = AppLocalizations.of(context).filePathRequired;
+      });
+      return;
     }
+    if (!File(raw).existsSync()) {
+      setState(() {
+        _pathValidationError = AppLocalizations.of(context).fileDoesNotExist;
+      });
+      return;
+    }
+    if (_pathValidationError != null) {
+      setState(() => _pathValidationError = null);
+    }
+    context.read<ToolsCubit>().selectAndAnalyzeFile(raw);
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -82,6 +100,28 @@ class _ToolsViewState extends State<ToolsView> {
     if (file == null || !mounted) return;
     _pathController.text = file.path;
     _analyzePath(file.path);
+  }
+
+  Future<void> _openResult(String path, {required bool folder}) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      final targetExists = folder
+          ? await Directory(p.dirname(path)).exists()
+          : await File(path).exists();
+      final uri = folder
+          ? Uri.directory(p.dirname(path))
+          : Uri.file(path, windows: true);
+      final opened =
+          targetExists && await canLaunchUrl(uri) && await launchUrl(uri);
+      if (opened || !mounted) return;
+    } catch (_) {
+      if (!mounted) return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(folder ? l10n.openFolderFailed : l10n.openFileFailed),
+      ),
+    );
   }
 
   (String title, String desc, IconData icon) _getToolMetadata(String toolId) {
@@ -242,7 +282,7 @@ class _ToolsViewState extends State<ToolsView> {
         return (
           title: tool.$1,
           description: tool.$2,
-          badge: recommendation.badgeText,
+          badge: '',
           action: tool.$1,
         );
     }
@@ -251,6 +291,7 @@ class _ToolsViewState extends State<ToolsView> {
   void _showToolFilePrompt(BuildContext context, String toolId) {
     final meta = _getToolMetadata(toolId);
     final promptController = TextEditingController();
+    final pathError = ValueNotifier<String?>(null);
 
     showDialog(
       context: context,
@@ -285,7 +326,8 @@ class _ToolsViewState extends State<ToolsView> {
                   children: [
                     Text(
                       meta.$1,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).textPrimary,
@@ -294,7 +336,8 @@ class _ToolsViewState extends State<ToolsView> {
                     const SizedBox(height: 2),
                     Text(
                       AppLocalizations.of(context).selectMediaFile,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         color: AirDownTheme.of(context).textMuted,
                       ),
@@ -331,7 +374,8 @@ class _ToolsViewState extends State<ToolsView> {
                       Expanded(
                         child: Text(
                           meta.$2,
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 12,
                             color: AirDownTheme.of(context).textSecondary,
                             height: 1.4,
@@ -344,7 +388,8 @@ class _ToolsViewState extends State<ToolsView> {
                 const SizedBox(height: 16),
                 Text(
                   AppLocalizations.of(context).localFilePath,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AirDownTheme.of(context).textPrimary,
@@ -354,28 +399,36 @@ class _ToolsViewState extends State<ToolsView> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: promptController,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          color: AirDownTheme.of(context).textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'C:\\Videos\\archivo.mp4...',
-                          hintStyle: GoogleFonts.plusJakartaSans(
+                      child: ValueListenableBuilder<String?>(
+                        valueListenable: pathError,
+                        builder: (context, error, _) => TextField(
+                          controller: promptController,
+                          onChanged: (_) => pathError.value = null,
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 12,
-                            color: AirDownTheme.of(context).textMuted,
+                            color: AirDownTheme.of(context).textPrimary,
                           ),
-                          filled: true,
-                          fillColor: AirDownTheme.of(context).cardDark,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            borderSide: BorderSide(
-                              color: AirDownTheme.of(context).borderSubtle,
+                          decoration: InputDecoration(
+                            hintText: AppLocalizations.of(context)
+                                .localFilePathExample,
+                            errorText: error,
+                            hintStyle: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
+                              fontSize: 12,
+                              color: AirDownTheme.of(context).textMuted,
+                            ),
+                            filled: true,
+                            fillColor: AirDownTheme.of(context).cardDark,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(
+                                color: AirDownTheme.of(context).borderSubtle,
+                              ),
                             ),
                           ),
                         ),
@@ -420,7 +473,8 @@ class _ToolsViewState extends State<ToolsView> {
               onPressed: () => Navigator.of(dialogCtx).pop(),
               child: Text(
                 AppLocalizations.of(context).cancel,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   color: AirDownTheme.of(context).textSecondary,
                 ),
               ),
@@ -430,7 +484,16 @@ class _ToolsViewState extends State<ToolsView> {
               label: Text(AppLocalizations.of(context).loadAndOpen),
               onPressed: () {
                 final path = promptController.text.trim();
-                if (path.isEmpty) return;
+                if (path.isEmpty) {
+                  pathError.value = AppLocalizations.of(context)
+                      .filePathRequired;
+                  return;
+                }
+                if (!File(path).existsSync()) {
+                  pathError.value = AppLocalizations.of(context)
+                      .fileDoesNotExist;
+                  return;
+                }
                 Navigator.of(dialogCtx).pop();
                 _pathController.text = path;
                 _analyzePath(path);
@@ -439,7 +502,10 @@ class _ToolsViewState extends State<ToolsView> {
           ],
         );
       },
-    );
+    ).whenComplete(() {
+      promptController.dispose();
+      pathError.dispose();
+    });
   }
 
   void _openToolModal(String toolId, MediaFileAnalysis? analysis) {
@@ -488,48 +554,7 @@ class _ToolsViewState extends State<ToolsView> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return BlocConsumer<ToolsCubit, ToolsState>(
-      listenWhen: (previous, current) =>
-          previous.lastResultPath != current.lastResultPath &&
-          current.lastResultPath != null,
-      listener: (context, state) {
-        if (state.lastResultPath != null) {
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: AirDownTheme.of(context).cardDarkElevated,
-              content: Row(
-                children: [
-                  Icon(
-                    Icons.check_circle_rounded,
-                    color: AirDownTheme.of(context).accentSuccess,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      l10n.operationCompleted(
-                        p.basename(state.lastResultPath!),
-                      ),
-                      style: GoogleFonts.plusJakartaSans(
-                        color: AirDownTheme.of(context).textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              action: SnackBarAction(
-                label: l10n.openFolder,
-                onPressed: () {
-                  launchUrl(Uri.directory(p.dirname(state.lastResultPath!)));
-                },
-              ),
-            ),
-          );
-        }
-      },
+    return BlocBuilder<ToolsCubit, ToolsState>(
       builder: (context, state) {
         final analysis = state.analysis;
         final hasFile = analysis != null;
@@ -541,43 +566,55 @@ class _ToolsViewState extends State<ToolsView> {
             children: [
               // 1. Page Header (AirDown V3 Standard)
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.tools,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: AirDownTheme.of(context).textPrimary,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.tools,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: AirDownTheme.of(context).textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        AppLocalizations.of(context).localProcessingPrivacy,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          color: AirDownTheme.of(context).textSecondary,
+                        const SizedBox(height: 2),
+                        Text(
+                          AppLocalizations.of(context).localProcessingPrivacy,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
+                            fontSize: 13,
+                            color: AirDownTheme.of(context).textSecondary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   if (hasFile)
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.close_rounded, size: 15),
-                      label: Text(AppLocalizations.of(context).changeFile),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.close_rounded, size: 15),
+                        label: Text(AppLocalizations.of(context).changeFile),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
                         ),
+                        onPressed: state.isProcessing || state.isAnalyzing
+                            ? null
+                            : () {
+                                _pathController.clear();
+                                context.read<ToolsCubit>().clearSelection();
+                              },
                       ),
-                      onPressed: () {
-                        _pathController.clear();
-                        context.read<ToolsCubit>().clearSelection();
-                      },
                     ),
                 ],
               ),
@@ -619,7 +656,8 @@ class _ToolsViewState extends State<ToolsView> {
                               children: [
                                 Text(
                                   _operationLabel(l10n, state.activeOperation),
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     color: AirDownTheme.of(context).accentTeal,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 13,
@@ -723,7 +761,8 @@ class _ToolsViewState extends State<ToolsView> {
                           children: [
                             Text(
                               l10n.resultReady,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 color: AirDownTheme.of(context).textPrimary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -763,24 +802,22 @@ class _ToolsViewState extends State<ToolsView> {
                       TextButton.icon(
                         icon: const Icon(Icons.play_arrow_rounded, size: 16),
                         label: Text(l10n.openFile),
-                        onPressed: () => launchUrl(
-                          Uri.file(state.lastResultPath!, windows: true),
-                        ),
+                        onPressed: () =>
+                            _openResult(state.lastResultPath!, folder: false),
                       ),
                       const SizedBox(width: 6),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.folder_open_rounded, size: 16),
                         label: Text(l10n.openFolder),
-                        onPressed: () => launchUrl(
-                          Uri.directory(p.dirname(state.lastResultPath!)),
-                        ),
+                        onPressed: () =>
+                            _openResult(state.lastResultPath!, folder: true),
                       ),
                     ],
                   ),
                 ),
 
               // 3. Error Banner
-              if (state.error != null)
+              if (state.errorCode != null || state.error != null)
                 Container(
                   margin: const EdgeInsets.only(bottom: 20),
                   padding: const EdgeInsets.all(14),
@@ -801,8 +838,9 @@ class _ToolsViewState extends State<ToolsView> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          state.error!,
-                          style: GoogleFonts.plusJakartaSans(
+                          l10n.toolFailure(state.errorCode),
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             color: AirDownTheme.of(context).accentError,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -916,7 +954,8 @@ class _ToolsViewState extends State<ToolsView> {
             const SizedBox(height: 14),
             Text(
               l10n.dragMediaFile,
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AirDownTheme.of(context).textPrimary,
@@ -925,7 +964,8 @@ class _ToolsViewState extends State<ToolsView> {
             const SizedBox(height: 4),
             Text(
               l10n.supportedMediaFormats,
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 12,
                 color: AirDownTheme.of(context).textMuted,
               ),
@@ -977,7 +1017,8 @@ class _ToolsViewState extends State<ToolsView> {
                               const SizedBox(width: 6),
                               Text(
                                 AppLocalizations.of(context).paste,
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: AirDownTheme.of(context).accentTeal,
@@ -995,14 +1036,16 @@ class _ToolsViewState extends State<ToolsView> {
                       controller: _pathController,
                       focusNode: _focusNode,
                       enabled: !state.isAnalyzing && !state.isProcessing,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         color: AirDownTheme.of(context).textPrimary,
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
                       decoration: InputDecoration(
                         hintText: l10n.localPathHint,
-                        hintStyle: GoogleFonts.plusJakartaSans(
+                        hintStyle: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 13,
                           color: AirDownTheme.of(context).textMuted,
                         ),
@@ -1016,30 +1059,28 @@ class _ToolsViewState extends State<ToolsView> {
                         focusedBorder: InputBorder.none,
                         filled: false,
                       ),
+                      onChanged: (_) {
+                        if (_pathValidationError != null) {
+                          setState(() => _pathValidationError = null);
+                        }
+                      },
                       onSubmitted: (_) => _analyzePath(),
                     ),
                   ),
                   const SizedBox(width: 8),
                   if (state.isAnalyzing)
-                    Container(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      decoration: BoxDecoration(
-                        color: AirDownTheme.of(context).cardDark,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AirDownTheme.of(context).accentTeal,
-                            ),
-                          ),
+                    OutlinedButton.icon(
+                      icon: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AirDownTheme.of(context).accentTeal,
                         ),
                       ),
+                      label: Text(l10n.cancelAnalysis),
+                      onPressed: () =>
+                          context.read<ToolsCubit>().cancelAnalysis(),
                     )
                   else
                     Row(
@@ -1067,6 +1108,18 @@ class _ToolsViewState extends State<ToolsView> {
                 ],
               ),
             ),
+            if (_pathValidationError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _pathValidationError!,
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AirDownTheme.of(context).accentError,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1140,18 +1193,24 @@ class _ToolsViewState extends State<ToolsView> {
           children: [
             Text(
               l10n.quickAccess,
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AirDownTheme.of(context).textPrimary,
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              '· ${l10n.clickToolHint}',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12,
-                color: AirDownTheme.of(context).textMuted,
+            Expanded(
+              child: Text(
+                '· ${l10n.clickToolHint}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
+                  fontSize: 12,
+                  color: AirDownTheme.of(context).textMuted,
+                ),
               ),
             ),
           ],
@@ -1256,57 +1315,58 @@ class _ToolsViewState extends State<ToolsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               l10n.availableTools,
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: AirDownTheme.of(context).textPrimary,
               ),
             ),
-            Row(
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: categories.map((cat) {
                 final isSelected = _selectedCategory == cat.id;
-                return Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => setState(() => _selectedCategory = cat.id),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => setState(() => _selectedCategory = cat.id),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AirDownTheme.of(context).accentTeal.withAlpha(25)
+                            : AirDownTheme.of(context).cardDark,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
                           color: isSelected
                               ? AirDownTheme.of(context).accentTeal
-                                    .withAlpha(25)
-                              : AirDownTheme.of(context).cardDark,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isSelected
-                                ? AirDownTheme.of(context).accentTeal
-                                : Colors.transparent,
-                            width: 1.5,
-                          ),
+                              : Colors.transparent,
+                          width: 1.5,
                         ),
-                        child: Text(
-                          cat.label,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: isSelected
-                                ? AirDownTheme.of(context).accentTeal
-                                : AirDownTheme.of(context).textSecondary,
-                          ),
+                      ),
+                      child: Text(
+                        cat.label,
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
+                          fontSize: 11,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: isSelected
+                              ? AirDownTheme.of(context).accentTeal
+                              : AirDownTheme.of(context).textSecondary,
                         ),
                       ),
                     ),
@@ -1331,174 +1391,7 @@ class _ToolsViewState extends State<ToolsView> {
 
   // --- State 2: File Inspector Card ---
   Widget _buildFileInspectorCard(MediaFileAnalysis a) {
-    final l10n = AppLocalizations.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: AirDownTheme.of(context).cardDark,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AirDownTheme.of(context).borderMedium),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).accentTeal.withAlpha(20),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  a.isVideo ? Icons.movie_outlined : Icons.audiotrack_outlined,
-                  color: AirDownTheme.of(context).accentTeal,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      a.fileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AirDownTheme.of(context).textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      a.filePath,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AirDownTheme.monoStyle(
-                        context,
-                        fontSize: 10,
-                        color: AirDownTheme.of(context).textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AirDownTheme.of(context).accentTeal.withAlpha(20),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: AirDownTheme.of(context).accentTeal.withAlpha(60),
-                  ),
-                ),
-                child: Text(
-                  a.formattedSize,
-                  style: AirDownTheme.monoStyle(
-                    context,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AirDownTheme.of(context).accentTeal,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(color: AirDownTheme.of(context).borderSubtle, height: 1),
-          const SizedBox(height: 16),
-
-          // Inspector Metric Badges
-          Wrap(
-            spacing: 16,
-            runSpacing: 12,
-            children: [
-              _buildInspectorPill(
-                l10n.duration,
-                a.formattedDuration,
-                Icons.timer_outlined,
-              ),
-              if (a.containerFormat != null)
-                _buildInspectorPill(
-                  l10n.container,
-                  a.containerFormat!,
-                  Icons.folder_zip_outlined,
-                ),
-              if (a.videoResolution != null)
-                _buildInspectorPill(
-                  l10n.resolution,
-                  '${a.videoResolution} @ ${a.fps != null ? (a.fps! % 1 == 0 ? a.fps!.toInt() : a.fps) : 30} FPS',
-                  Icons.tv_rounded,
-                ),
-              if (a.videoCodec != null)
-                _buildInspectorPill(
-                  l10n.videoCodec,
-                  '${a.videoCodec} (${a.videoBitrateKbps ?? '--'} kbps)',
-                  Icons.videocam_outlined,
-                ),
-              if (a.audioCodec != null)
-                _buildInspectorPill(
-                  l10n.audioCodec,
-                  '${a.audioCodec} (${a.audioSampleRate ?? 48000} Hz)',
-                  Icons.audiotrack_outlined,
-                ),
-              if (a.audioTracks.isNotEmpty)
-                _buildInspectorPill(
-                  l10n.audioTracks,
-                  l10n.trackCount(a.audioTracks.length),
-                  Icons.queue_music_rounded,
-                ),
-              if (a.subtitleTracks.isNotEmpty)
-                _buildInspectorPill(
-                  l10n.subtitles,
-                  l10n.trackCount(a.subtitleTracks.length),
-                  Icons.subtitles_outlined,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInspectorPill(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AirDownTheme.of(context).bgSurface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AirDownTheme.of(context).borderSubtle),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: AirDownTheme.of(context).accentTeal),
-          const SizedBox(width: 6),
-          Text(
-            '$label: ',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 11,
-              color: AirDownTheme.of(context).textSecondary,
-            ),
-          ),
-          Text(
-            value,
-            style: AirDownTheme.monoStyle(
-              context,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AirDownTheme.of(context).textPrimary,
-            ),
-          ),
-        ],
-      ),
-    );
+    return MediaFileInspector(analysis: a);
   }
 
   // --- State 2: Smart Recommendations ---
@@ -1520,7 +1413,8 @@ class _ToolsViewState extends State<ToolsView> {
             const SizedBox(width: 8),
             Text(
               l10n.fileRecommendations,
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AirDownTheme.of(context).textPrimary,
@@ -1552,7 +1446,8 @@ class _ToolsViewState extends State<ToolsView> {
                         children: [
                           Text(
                             recommendation.title,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               color: AirDownTheme.of(context).textPrimary,
@@ -1583,7 +1478,8 @@ class _ToolsViewState extends State<ToolsView> {
                       const SizedBox(height: 2),
                       Text(
                         recommendation.description,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 11,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -1598,7 +1494,8 @@ class _ToolsViewState extends State<ToolsView> {
                       horizontal: 14,
                       vertical: 8,
                     ),
-                    textStyle: GoogleFonts.plusJakartaSans(
+                    textStyle: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1622,7 +1519,8 @@ class _ToolsViewState extends State<ToolsView> {
       children: [
         Text(
           l10n.availableTools,
-          style: GoogleFonts.plusJakartaSans(
+          style: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 15,
             fontWeight: FontWeight.w700,
             color: AirDownTheme.of(context).textPrimary,
@@ -1745,7 +1643,8 @@ class _ToolsViewState extends State<ToolsView> {
                     children: [
                       Text(
                         title,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AirDownTheme.of(context).textPrimary,
@@ -1754,7 +1653,8 @@ class _ToolsViewState extends State<ToolsView> {
                       const SizedBox(height: 2),
                       Text(
                         desc,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 11,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -1799,7 +1699,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).instantRemux,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -1813,7 +1714,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).remuxDialogDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -1821,7 +1723,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizations.of(context).targetFormat,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AirDownTheme.of(context).textPrimary,
@@ -1855,7 +1758,8 @@ class _ToolsViewState extends State<ToolsView> {
                         dropdownColor: AirDownTheme.of(context)
                             .cardDarkElevated,
                         borderRadius: BorderRadius.circular(10),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AirDownTheme.of(context).textPrimary,
@@ -1917,6 +1821,7 @@ class _ToolsViewState extends State<ToolsView> {
   void _showTrimDialog(BuildContext ctx, MediaFileAnalysis a) {
     final startCtrl = TextEditingController(text: '00:00:00');
     final endCtrl = TextEditingController(text: a.formattedDuration);
+    final validationError = ValueNotifier<String?>(null);
     bool exactReencode = false;
 
     showDialog(
@@ -1940,7 +1845,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).trimFile,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -1954,7 +1860,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).trimIntervalDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -1968,7 +1875,8 @@ class _ToolsViewState extends State<ToolsView> {
                           children: [
                             Text(
                               AppLocalizations.of(context).startTime,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
@@ -2010,7 +1918,8 @@ class _ToolsViewState extends State<ToolsView> {
                           children: [
                             Text(
                               AppLocalizations.of(context).endTime,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
@@ -2048,12 +1957,28 @@ class _ToolsViewState extends State<ToolsView> {
                     ],
                   ),
                   const SizedBox(height: 14),
+                  ValueListenableBuilder<String?>(
+                    valueListenable: validationError,
+                    builder: (context, error, _) => error == null
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              error,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AirDownTheme.of(context).accentError,
+                              ),
+                            ),
+                          ),
+                  ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     title: Text(
                       AppLocalizations.of(context).preciseMode,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AirDownTheme.of(context).textPrimary,
@@ -2063,7 +1988,8 @@ class _ToolsViewState extends State<ToolsView> {
                       exactReencode
                           ? AppLocalizations.of(context).highQualityH264
                           : AppLocalizations.of(context).fastMode,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 10,
                         color: AirDownTheme.of(context).textSecondary,
                       ),
@@ -2083,6 +2009,17 @@ class _ToolsViewState extends State<ToolsView> {
                   icon: const Icon(Icons.content_cut_rounded, size: 16),
                   label: Text(AppLocalizations.of(context).startTrim),
                   onPressed: () {
+                    final error = MediaInputValidator.validateRange(
+                      startCtrl.text,
+                      endCtrl.text,
+                    );
+                    if (error != null) {
+                      validationError.value =
+                          error == MediaInputValidationError.endNotAfterStart
+                          ? AppLocalizations.of(context).endMustFollowStart
+                          : AppLocalizations.of(context).invalidTimestamp;
+                      return;
+                    }
                     Navigator.of(dialogCtx).pop();
                     ctx.read<ToolsCubit>().executeTrim(
                       startTime: startCtrl.text,
@@ -2096,7 +2033,11 @@ class _ToolsViewState extends State<ToolsView> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      startCtrl.dispose();
+      endCtrl.dispose();
+      validationError.dispose();
+    });
   }
 
   void _showVertical916Dialog(BuildContext ctx, MediaFileAnalysis a) {
@@ -2122,7 +2063,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).verticalConverter,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2136,7 +2078,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).verticalDialogDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -2144,7 +2087,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizations.of(context).adaptationStyle,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2178,7 +2122,8 @@ class _ToolsViewState extends State<ToolsView> {
                         dropdownColor: AirDownTheme.of(context)
                             .cardDarkElevated,
                         borderRadius: BorderRadius.circular(10),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AirDownTheme.of(context).textPrimary,
@@ -2258,7 +2203,8 @@ class _ToolsViewState extends State<ToolsView> {
               const SizedBox(width: 10),
               Text(
                 AppLocalizations.of(context).verifyIntegrity,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AirDownTheme.of(context).textPrimary,
@@ -2272,7 +2218,8 @@ class _ToolsViewState extends State<ToolsView> {
             children: [
               Text(
                 AppLocalizations.of(context).integrityExplanation,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 12,
                   color: AirDownTheme.of(context).textSecondary,
                 ),
@@ -2298,7 +2245,8 @@ class _ToolsViewState extends State<ToolsView> {
                     Expanded(
                       child: Text(
                         AppLocalizations.of(context).originalNotModified,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 11,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -2353,7 +2301,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).contactSheet,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2367,7 +2316,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).contactSheetDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -2375,7 +2325,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizations.of(context).gridLayout,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2409,7 +2360,8 @@ class _ToolsViewState extends State<ToolsView> {
                         dropdownColor: AirDownTheme.of(context)
                             .cardDarkElevated,
                         borderRadius: BorderRadius.circular(10),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AirDownTheme.of(context).textPrimary,
@@ -2478,6 +2430,7 @@ class _ToolsViewState extends State<ToolsView> {
   void _showGifDialog(BuildContext ctx, MediaFileAnalysis a) {
     final startCtrl = TextEditingController(text: '00:00:00');
     final durationCtrl = TextEditingController(text: '5');
+    final validationError = ValueNotifier<String?>(null);
 
     showDialog(
       context: ctx,
@@ -2498,7 +2451,8 @@ class _ToolsViewState extends State<ToolsView> {
               const SizedBox(width: 10),
               Text(
                 AppLocalizations.of(context).createOptimizedGif,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AirDownTheme.of(context).textPrimary,
@@ -2512,7 +2466,8 @@ class _ToolsViewState extends State<ToolsView> {
             children: [
               Text(
                 AppLocalizations.of(context).gifDialogDescription,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 12,
                   color: AirDownTheme.of(context).textSecondary,
                 ),
@@ -2526,7 +2481,8 @@ class _ToolsViewState extends State<ToolsView> {
                       children: [
                         Text(
                           AppLocalizations.of(context).startTime,
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 11,
                             color: AirDownTheme.of(context).textSecondary,
                           ),
@@ -2566,7 +2522,8 @@ class _ToolsViewState extends State<ToolsView> {
                       children: [
                         Text(
                           AppLocalizations.of(context).durationSeconds,
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 11,
                             color: AirDownTheme.of(context).textSecondary,
                           ),
@@ -2601,6 +2558,21 @@ class _ToolsViewState extends State<ToolsView> {
                   ),
                 ],
               ),
+              ValueListenableBuilder<String?>(
+                valueListenable: validationError,
+                builder: (context, error, _) => error == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          error,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AirDownTheme.of(context).accentError,
+                          ),
+                        ),
+                      ),
+              ),
             ],
           ),
           actions: [
@@ -2612,6 +2584,18 @@ class _ToolsViewState extends State<ToolsView> {
               icon: const Icon(Icons.gif_box_rounded, size: 16),
               label: Text(AppLocalizations.of(context).generateGif),
               onPressed: () {
+                if (MediaInputValidator.parseTimestamp(startCtrl.text) ==
+                    null) {
+                  validationError.value = AppLocalizations.of(context)
+                      .invalidTimestamp;
+                  return;
+                }
+                if (MediaInputValidator.validateDuration(durationCtrl.text) !=
+                    null) {
+                  validationError.value = AppLocalizations.of(context)
+                      .invalidPositiveDuration;
+                  return;
+                }
                 Navigator.of(dialogCtx).pop();
                 ctx.read<ToolsCubit>().executeCreateGif(
                   startTime: startCtrl.text,
@@ -2622,7 +2606,11 @@ class _ToolsViewState extends State<ToolsView> {
           ],
         );
       },
-    );
+    ).whenComplete(() {
+      startCtrl.dispose();
+      durationCtrl.dispose();
+      validationError.dispose();
+    });
   }
 
   void _showNormalizeDialog(BuildContext ctx, MediaFileAnalysis a) {
@@ -2645,7 +2633,8 @@ class _ToolsViewState extends State<ToolsView> {
               const SizedBox(width: 10),
               Text(
                 AppLocalizations.of(context).normalizeAudio,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AirDownTheme.of(context).textPrimary,
@@ -2659,7 +2648,8 @@ class _ToolsViewState extends State<ToolsView> {
             children: [
               Text(
                 AppLocalizations.of(context).normalizeExplanation,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 12,
                   color: AirDownTheme.of(context).textSecondary,
                 ),
@@ -2685,7 +2675,8 @@ class _ToolsViewState extends State<ToolsView> {
                     Expanded(
                       child: Text(
                         AppLocalizations.of(context).videoStreamPreserved,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 11,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -2738,7 +2729,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).extractAudioTrack,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2752,7 +2744,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).extractAudioDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -2760,7 +2753,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(height: 16),
                   Text(
                     AppLocalizations.of(context).audioFormat,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2794,7 +2788,8 @@ class _ToolsViewState extends State<ToolsView> {
                         dropdownColor: AirDownTheme.of(context)
                             .cardDarkElevated,
                         borderRadius: BorderRadius.circular(10),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AirDownTheme.of(context).textPrimary,
@@ -2810,7 +2805,7 @@ class _ToolsViewState extends State<ToolsView> {
                           DropdownMenuItem(
                             value: 'm4a',
                             child: Text(
-                              'M4A / AAC (Nativo)',
+                              'M4A / AAC (256 kbps)',
                               style: TextStyle(fontSize: 12),
                             ),
                           ),
@@ -2877,7 +2872,8 @@ class _ToolsViewState extends State<ToolsView> {
                   const SizedBox(width: 10),
                   Text(
                     AppLocalizations.of(context).silenceDetector,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AirDownTheme.of(context).textPrimary,
@@ -2891,7 +2887,8 @@ class _ToolsViewState extends State<ToolsView> {
                 children: [
                   Text(
                     AppLocalizations.of(context).silenceDialogDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textSecondary,
                     ),
@@ -2912,7 +2909,8 @@ class _ToolsViewState extends State<ToolsView> {
                         children: [
                           Text(
                             AppLocalizations.of(context).nonDestructiveAnalysis,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AirDownTheme.of(context).textPrimary,
@@ -2922,7 +2920,8 @@ class _ToolsViewState extends State<ToolsView> {
                           Text(
                             AppLocalizations.of(context)
                                 .silenceAnalysisDescription,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 11,
                               color: AirDownTheme.of(context).textSecondary,
                             ),
@@ -2952,6 +2951,7 @@ class _ToolsViewState extends State<ToolsView> {
                                       final res = await ctx
                                           .read<ToolsCubit>()
                                           .executeDetectSilences();
+                                      if (!dialogCtx.mounted) return;
                                       setDialogState(() {
                                         isAnalyzing = false;
                                         analysisResult = res;
@@ -2987,7 +2987,8 @@ class _ToolsViewState extends State<ToolsView> {
                               const SizedBox(width: 8),
                               Text(
                                 AppLocalizations.of(context).analysisCompleted,
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: AirDownTheme.of(context).textPrimary,
@@ -3000,7 +3001,8 @@ class _ToolsViewState extends State<ToolsView> {
                             AppLocalizations.of(
                               context,
                             ).detectedPauses(analysisResult!.intervals.length),
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textSecondary,
                             ),
@@ -3009,7 +3011,8 @@ class _ToolsViewState extends State<ToolsView> {
                             AppLocalizations.of(context).removableTime(
                               analysisResult!.formattedTotalSilence,
                             ),
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AirDownTheme.of(context).accentTeal,
@@ -3070,7 +3073,8 @@ class _QuickAccessChipState extends State<_QuickAccessChip> {
     return Tooltip(
       message: widget.tooltip,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      textStyle: GoogleFonts.plusJakartaSans(
+      textStyle: TextStyle(
+        fontFamily: 'Plus Jakarta Sans',
         fontSize: 12,
         color: AirDownTheme.of(context).textPrimary,
         fontWeight: FontWeight.w500,
@@ -3133,7 +3137,8 @@ class _QuickAccessChipState extends State<_QuickAccessChip> {
                   const SizedBox(width: 6),
                   Text(
                     widget.label,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: _isHovered

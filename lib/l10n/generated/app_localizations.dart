@@ -206,6 +206,36 @@ abstract class AppLocalizations {
   /// **'Hay una herramienta multimedia procesando un archivo. Debe detenerse antes de cerrar AirDown.'**
   String get activeToolOperationMessage;
 
+  /// No description provided for @activeCloseOperationsMessage.
+  ///
+  /// In es, this message translates to:
+  /// **'AirDown tiene operaciones en curso: {operations}. Se guardará el estado y se detendrán de forma segura antes de cerrar.'**
+  String activeCloseOperationsMessage(String operations);
+
+  /// No description provided for @closeOperationDownloads.
+  ///
+  /// In es, this message translates to:
+  /// **'descargas'**
+  String get closeOperationDownloads;
+
+  /// No description provided for @closeOperationMediaTool.
+  ///
+  /// In es, this message translates to:
+  /// **'herramienta multimedia'**
+  String get closeOperationMediaTool;
+
+  /// No description provided for @closeOperationInspection.
+  ///
+  /// In es, this message translates to:
+  /// **'inspección de enlace'**
+  String get closeOperationInspection;
+
+  /// No description provided for @closeOperationComponents.
+  ///
+  /// In es, this message translates to:
+  /// **'instalación o actualización de componentes'**
+  String get closeOperationComponents;
+
   /// No description provided for @activeDownloadsAndToolMessage.
   ///
   /// In es, this message translates to:
@@ -685,6 +715,72 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Instalar y continuar'**
   String get installAndContinue;
+
+  /// No description provided for @setupAirDownTitle.
+  ///
+  /// In es, this message translates to:
+  /// **'Prepara AirDown'**
+  String get setupAirDownTitle;
+
+  /// No description provided for @setupAirDownDescription.
+  ///
+  /// In es, this message translates to:
+  /// **'AirDown instalará los motores locales que necesita para descargar, combinar y procesar contenido. No tendrás que configurar nada manualmente.'**
+  String get setupAirDownDescription;
+
+  /// No description provided for @installRecommendedEngines.
+  ///
+  /// In es, this message translates to:
+  /// **'Instalar motores recomendados'**
+  String get installRecommendedEngines;
+
+  /// No description provided for @installingRecommendedEngines.
+  ///
+  /// In es, this message translates to:
+  /// **'Preparando motores…'**
+  String get installingRecommendedEngines;
+
+  /// No description provided for @chooseComponents.
+  ///
+  /// In es, this message translates to:
+  /// **'Elegir componentes'**
+  String get chooseComponents;
+
+  /// No description provided for @notNow.
+  ///
+  /// In es, this message translates to:
+  /// **'Ahora no'**
+  String get notNow;
+
+  /// No description provided for @installing.
+  ///
+  /// In es, this message translates to:
+  /// **'Instalando'**
+  String get installing;
+
+  /// No description provided for @installingComponentProgress.
+  ///
+  /// In es, this message translates to:
+  /// **'Instalando {component}… {progress}%'**
+  String installingComponentProgress(String component, int progress);
+
+  /// No description provided for @goToDownloads.
+  ///
+  /// In es, this message translates to:
+  /// **'Ir a Descargas'**
+  String get goToDownloads;
+
+  /// No description provided for @openComponents.
+  ///
+  /// In es, this message translates to:
+  /// **'Abrir Componentes'**
+  String get openComponents;
+
+  /// No description provided for @emptyFilterHint.
+  ///
+  /// In es, this message translates to:
+  /// **'Cambia el filtro para ver otras descargas.'**
+  String get emptyFilterHint;
 
   /// No description provided for @updateRequired.
   ///
@@ -1517,13 +1613,13 @@ abstract class AppLocalizations {
   /// No description provided for @recommendRemuxDescription.
   ///
   /// In es, this message translates to:
-  /// **'Cambia de contenedor MKV a MP4 universal en segundos sin pérdida de calidad.'**
+  /// **'Los códecs detectados son compatibles con MP4; cambia el contenedor sin recodificar ni perder calidad.'**
   String get recommendRemuxDescription;
 
   /// No description provided for @recommendRemuxBadge.
   ///
   /// In es, this message translates to:
-  /// **'Recomendado · Instantáneo'**
+  /// **'Compatible · Sin pérdida'**
   String get recommendRemuxBadge;
 
   /// No description provided for @recommendRemuxAction.
@@ -1595,13 +1691,13 @@ abstract class AppLocalizations {
   /// No description provided for @recommendNormalizeAudioOnlyDescription.
   ///
   /// In es, this message translates to:
-  /// **'Aplica el estándar broadcast EBU R128 (-14 LUFS) para evitar picos y partes bajas.'**
+  /// **'Normaliza a -14 LUFS para reproducción consistente en plataformas online y limita los picos a -1.5 dBTP.'**
   String get recommendNormalizeAudioOnlyDescription;
 
   /// No description provided for @recommendNormalizeBadge.
   ///
   /// In es, this message translates to:
-  /// **'EBU R128'**
+  /// **'Loudnorm · -14 LUFS'**
   String get recommendNormalizeBadge;
 
   /// No description provided for @recommendNormalizeAction.
@@ -1765,6 +1861,12 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Ruta del archivo local:'**
   String get localFilePath;
+
+  /// No description provided for @localFilePathExample.
+  ///
+  /// In es, this message translates to:
+  /// **'C:\\Videos\\archivo.mp4...'**
+  String get localFilePathExample;
 
   /// No description provided for @loadAndOpen.
   ///
@@ -2035,6 +2137,210 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Pega la ruta de un archivo local (ej. C:\\\\Videos\\\\stream.mkv)...'**
   String get localPathHint;
+
+  /// No description provided for @producedFileCount.
+  ///
+  /// In es, this message translates to:
+  /// **'{count, plural, one {1 archivo generado} other {{count} archivos generados}}'**
+  String producedFileCount(int count);
+
+  /// No description provided for @errorOutdatedExtractor.
+  ///
+  /// In es, this message translates to:
+  /// **'El motor de compatibilidad necesita actualizarse. AirDown lo intentará automáticamente.'**
+  String get errorOutdatedExtractor;
+
+  /// No description provided for @errorPrivateVideo.
+  ///
+  /// In es, this message translates to:
+  /// **'Este video es privado o requiere permisos especiales.'**
+  String get errorPrivateVideo;
+
+  /// No description provided for @errorUnavailableVideo.
+  ///
+  /// In es, this message translates to:
+  /// **'El contenido ya no está disponible.'**
+  String get errorUnavailableVideo;
+
+  /// No description provided for @errorGeoBlocked.
+  ///
+  /// In es, this message translates to:
+  /// **'Este contenido está bloqueado en tu región.'**
+  String get errorGeoBlocked;
+
+  /// No description provided for @errorLoginRequired.
+  ///
+  /// In es, this message translates to:
+  /// **'El contenido requiere iniciar sesión o verificar la edad.'**
+  String get errorLoginRequired;
+
+  /// No description provided for @errorNetwork.
+  ///
+  /// In es, this message translates to:
+  /// **'Ocurrió un problema de conexión a internet.'**
+  String get errorNetwork;
+
+  /// No description provided for @errorUnsupportedUrl.
+  ///
+  /// In es, this message translates to:
+  /// **'El enlace no es compatible o no es válido.'**
+  String get errorUnsupportedUrl;
+
+  /// No description provided for @errorUnknownDownload.
+  ///
+  /// In es, this message translates to:
+  /// **'La descarga no pudo completarse.'**
+  String get errorUnknownDownload;
+
+  /// No description provided for @errorDownloadInterrupted.
+  ///
+  /// In es, this message translates to:
+  /// **'La comunicación con el motor de descargas terminó inesperadamente. Puedes reintentar la descarga.'**
+  String get errorDownloadInterrupted;
+
+  /// No description provided for @errorOutputMissing.
+  ///
+  /// In es, this message translates to:
+  /// **'El motor terminó sin producir el archivo esperado.'**
+  String get errorOutputMissing;
+
+  /// No description provided for @errorSubtitleBurnFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudieron integrar los subtítulos en el video.'**
+  String get errorSubtitleBurnFailed;
+
+  /// No description provided for @errorVerificationFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'El archivo producido no superó la verificación de integridad.'**
+  String get errorVerificationFailed;
+
+  /// No description provided for @errorExtractorRepairFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo actualizar el motor de descargas.'**
+  String get errorExtractorRepairFailed;
+
+  /// No description provided for @repairingExtractor.
+  ///
+  /// In es, this message translates to:
+  /// **'Actualizando el motor y reintentando automáticamente...'**
+  String get repairingExtractor;
+
+  /// No description provided for @invalidTimestamp.
+  ///
+  /// In es, this message translates to:
+  /// **'Usa un tiempo válido, por ejemplo 00:30 o 01:02:15.'**
+  String get invalidTimestamp;
+
+  /// No description provided for @endMustFollowStart.
+  ///
+  /// In es, this message translates to:
+  /// **'El tiempo final debe ser posterior al tiempo inicial.'**
+  String get endMustFollowStart;
+
+  /// No description provided for @invalidPositiveDuration.
+  ///
+  /// In es, this message translates to:
+  /// **'La duración debe ser un número mayor que cero.'**
+  String get invalidPositiveDuration;
+
+  /// No description provided for @invalidPlaylistRange.
+  ///
+  /// In es, this message translates to:
+  /// **'Usa un rango válido, por ejemplo 1:20.'**
+  String get invalidPlaylistRange;
+
+  /// No description provided for @filePathRequired.
+  ///
+  /// In es, this message translates to:
+  /// **'Selecciona o pega la ruta de un archivo.'**
+  String get filePathRequired;
+
+  /// No description provided for @fileDoesNotExist.
+  ///
+  /// In es, this message translates to:
+  /// **'El archivo seleccionado ya no existe.'**
+  String get fileDoesNotExist;
+
+  /// No description provided for @cancelAnalysis.
+  ///
+  /// In es, this message translates to:
+  /// **'Cancelar análisis'**
+  String get cancelAnalysis;
+
+  /// No description provided for @analysisCancelled.
+  ///
+  /// In es, this message translates to:
+  /// **'Análisis cancelado.'**
+  String get analysisCancelled;
+
+  /// No description provided for @toolErrorAnalyze.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo analizar el archivo.'**
+  String get toolErrorAnalyze;
+
+  /// No description provided for @toolErrorProcess.
+  ///
+  /// In es, this message translates to:
+  /// **'La operación multimedia no pudo completarse.'**
+  String get toolErrorProcess;
+
+  /// No description provided for @componentInstallError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo instalar el componente.'**
+  String get componentInstallError;
+
+  /// No description provided for @componentUpdateError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudieron consultar algunas actualizaciones.'**
+  String get componentUpdateError;
+
+  /// No description provided for @componentRollbackError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo restaurar la versión anterior.'**
+  String get componentRollbackError;
+
+  /// No description provided for @inspectionFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo inspeccionar el enlace.'**
+  String get inspectionFailed;
+
+  /// No description provided for @inspectionEngineInstallFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo instalar el motor necesario para inspeccionar el enlace.'**
+  String get inspectionEngineInstallFailed;
+
+  /// No description provided for @openFileFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo abrir el archivo. Es posible que haya sido movido o eliminado.'**
+  String get openFileFailed;
+
+  /// No description provided for @openFolderFailed.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo abrir la carpeta de destino.'**
+  String get openFolderFailed;
+
+  /// No description provided for @recipesRequireInspection.
+  ///
+  /// In es, this message translates to:
+  /// **'Inspecciona primero un enlace para usar esta receta.'**
+  String get recipesRequireInspection;
+
+  /// No description provided for @errorDetailsAvailableInLog.
+  ///
+  /// In es, this message translates to:
+  /// **'Los detalles técnicos se guardaron en el registro de diagnóstico.'**
+  String get errorDetailsAvailableInLog;
 }
 
 class _AppLocalizationsDelegate

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,6 +17,7 @@ import 'core/downloader/download_queue_service.dart';
 import 'core/downloader/extractor_provider.dart';
 import 'core/downloader/ffprobe_verifier.dart';
 import 'core/downloader/yt_dlp_provider.dart';
+import 'core/diagnostics/app_diagnostics.dart';
 import 'core/tools/media_tools_service.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'core/settings/settings_storage.dart';
@@ -36,7 +38,12 @@ Future<String> _resolveAppDataPath() async {
     }
     final appSupport = await getApplicationSupportDirectory();
     return appSupport.path;
-  } catch (_) {
+  } catch (error, stackTrace) {
+    AppDiagnostics.record(
+      'startup.app_data_path_fallback',
+      error: error,
+      stackTrace: stackTrace,
+    );
     return p.join(Directory.current.path, '.airdown');
   }
 }
@@ -54,13 +61,36 @@ Future<String> _resolveDownloadsPath() async {
       }
     }
     return Directory.current.path;
-  } catch (_) {
+  } catch (error, stackTrace) {
+    AppDiagnostics.record(
+      'startup.downloads_path_fallback',
+      error: error,
+      stackTrace: stackTrace,
+    );
     return Directory.current.path;
   }
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppDiagnostics.record(
+      'flutter.unhandled_error',
+      level: AppDiagnosticLevel.error,
+      error: details.exception,
+      stackTrace: details.stack,
+    );
+  };
+  PlatformDispatcher.instance.onError = (error, stackTrace) {
+    AppDiagnostics.record(
+      'platform.unhandled_error',
+      level: AppDiagnosticLevel.error,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return false;
+  };
 
   if (!Platform.environment.containsKey('FLUTTER_TEST') &&
       (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
@@ -78,10 +108,17 @@ void main() async {
         await windowManager.show();
         await windowManager.focus();
       });
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'startup.window_initialization_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   final appDataPath = await _resolveAppDataPath();
+  await AppDiagnostics.initialize(appDataPath);
   final componentsPath = p.join(appDataPath, 'components');
   final downloadsPath = await _resolveDownloadsPath();
 
@@ -122,7 +159,10 @@ void main() async {
   final storedSettingsJson = await settingsStorage.load();
   final initialSettings = storedSettingsJson == null
       ? SettingsState(downloadDirectory: downloadsPath)
-      : SettingsState.fromJson(storedSettingsJson);
+      : SettingsState.fromJson(
+          storedSettingsJson,
+          fallbackDownloadDirectory: downloadsPath,
+        );
 
   final queueService = DownloadQueueService(
     extractorProvider: extractorProvider,

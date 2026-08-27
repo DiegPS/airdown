@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:equatable/equatable.dart';
 
 import 'process_runner.dart';
+import '../diagnostics/app_diagnostics.dart';
 
 class HardwareCapabilities extends Equatable {
   final String? gpuModelName;
@@ -25,6 +26,29 @@ class HardwareCapabilities extends Equatable {
 
   bool get hasGpuAcceleration =>
       nvencH264 || nvencHevc || nvencAv1 || qsvH264 || amfH264;
+
+  Map<String, dynamic> toJson() => {
+    'gpuModelName': gpuModelName,
+    'nvencH264': nvencH264,
+    'nvencHevc': nvencHevc,
+    'nvencAv1': nvencAv1,
+    'qsvH264': qsvH264,
+    'amfH264': amfH264,
+    'hwaccels': hwaccels,
+  };
+
+  factory HardwareCapabilities.fromJson(Map<String, dynamic> json) =>
+      HardwareCapabilities(
+        gpuModelName: json['gpuModelName'] as String?,
+        nvencH264: json['nvencH264'] as bool? ?? false,
+        nvencHevc: json['nvencHevc'] as bool? ?? false,
+        nvencAv1: json['nvencAv1'] as bool? ?? false,
+        qsvH264: json['qsvH264'] as bool? ?? false,
+        amfH264: json['amfH264'] as bool? ?? false,
+        hwaccels: (json['hwaccels'] as List<dynamic>? ?? const [])
+            .whereType<String>()
+            .toList(),
+      );
 
   String get primaryGpuEngine {
     if (gpuModelName != null && gpuModelName!.isNotEmpty) {
@@ -150,7 +174,13 @@ class HardwareCapabilityDetector {
           if (dedicated.isNotEmpty) return dedicated;
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'hardware.gpu_name_detection_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     return null;
   }
 
@@ -168,7 +198,13 @@ class HardwareCapabilityDetector {
         '-',
       ]);
       return res.exitCode == 0;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'hardware.encoder_probe_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'encoder': encoderName},
+      );
       return false;
     }
   }

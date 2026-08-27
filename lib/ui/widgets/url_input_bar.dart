@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import '../../core/diagnostics/app_diagnostics.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../theme.dart';
@@ -93,7 +94,10 @@ class _UrlInputBarState extends State<UrlInputBar> {
           return (true, cleanUri.toString());
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // A parse error can contain a private URL: record only the event.
+      AppDiagnostics.record('input.single_video_url_parse_failed');
+    }
     return (false, rawUrl);
   }
 
@@ -184,7 +188,8 @@ class _UrlInputBarState extends State<UrlInputBar> {
                       const SizedBox(width: 6),
                       Text(
                         platformName,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: platformColor,
@@ -223,7 +228,8 @@ class _UrlInputBarState extends State<UrlInputBar> {
                             const SizedBox(width: 6),
                             Text(
                               l10n.paste,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: AirDownTheme.of(context).accentTeal,
@@ -244,14 +250,16 @@ class _UrlInputBarState extends State<UrlInputBar> {
                   controller: _controller,
                   focusNode: _focusNode,
                   enabled: !widget.isLoading,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     color: AirDownTheme.of(context).textPrimary,
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                   ),
                   decoration: InputDecoration(
                     hintText: l10n.urlHint,
-                    hintStyle: GoogleFonts.plusJakartaSans(
+                    hintStyle: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 13,
                       color: AirDownTheme.of(context).textMuted,
                     ),
@@ -314,12 +322,13 @@ class _UrlInputBarState extends State<UrlInputBar> {
                     label: Text(l10n.onlyThisVideo),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AirDownTheme.of(context).accentTeal,
-                      foregroundColor: Colors.white,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 11,
                       ),
-                      textStyle: GoogleFonts.plusJakartaSans(
+                      textStyle: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
                       ),
@@ -342,7 +351,8 @@ class _UrlInputBarState extends State<UrlInputBar> {
                         horizontal: 12,
                         vertical: 11,
                       ),
-                      textStyle: GoogleFonts.plusJakartaSans(
+                      textStyle: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontWeight: FontWeight.w600,
                         fontSize: 12,
                       ),
@@ -382,7 +392,8 @@ class _UrlInputBarState extends State<UrlInputBar> {
                 Expanded(
                   child: Text(
                     l10n.mixedPlaylistDetected,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 11,
                       color: AirDownTheme.of(context).textSecondary,
                       fontWeight: FontWeight.w500,

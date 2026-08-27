@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../components/process_runner.dart';
+import '../diagnostics/app_diagnostics.dart';
 import 'download_job.dart';
 import 'error_interpreter.dart';
 import 'extractor_provider.dart';
@@ -86,8 +87,22 @@ class YtDlpProvider implements ExtractorProvider {
     } on TimeoutException {
       try {
         process.kill(ProcessSignal.sigkill);
-      } catch (_) {}
-    } catch (_) {}
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'extractor.inspection_force_kill_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'pid': process.pid},
+        );
+      }
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'extractor.inspection_termination_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'pid': process.pid},
+      );
+    }
   }
 
   @override
@@ -161,8 +176,23 @@ class YtDlpProvider implements ExtractorProvider {
         .transform(const LineSplitter());
 
     var skippedByArchive = false;
+    String? resolvedMainOutputPath;
+    final chapterOutputPaths = <String>[];
     await for (final line in stdoutLines) {
       final lowerLine = line.toLowerCase();
+      const outputMarker = '__AIRDOWN_FILE__';
+      if (line.startsWith(outputMarker)) {
+        final reportedPath = line.substring(outputMarker.length).trim();
+        if (reportedPath.isNotEmpty) resolvedMainOutputPath = reportedPath;
+        continue;
+      }
+      if (line.contains('[SplitChapters]') && line.contains('Destination:')) {
+        final reportedPath = line.split('Destination:').last.trim();
+        if (reportedPath.isNotEmpty &&
+            !chapterOutputPaths.contains(reportedPath)) {
+          chapterOutputPaths.add(reportedPath);
+        }
+      }
       if (lowerLine.contains('already been recorded in the archive') ||
           lowerLine.contains('has already been downloaded')) {
         skippedByArchive = true;
@@ -213,15 +243,24 @@ class YtDlpProvider implements ExtractorProvider {
       }
     }
 
-    await stderrFuture.catchError((_) {});
+    await stderrFuture.catchError((Object error, StackTrace stackTrace) {
+      AppDiagnostics.record(
+        'extractor.stderr_read_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    });
 
     final exitCode = await process.exitCode;
     if (exitCode == 0) {
+      final mainOutputPath = resolvedMainOutputPath ?? job.outputPath;
       yield currentJob.copyWith(
         status: skippedByArchive
             ? DownloadStatus.skipped
             : DownloadStatus.completed,
         progress: 1.0,
+        outputPath: mainOutputPath,
+        outputPaths: [mainOutputPath, ...chapterOutputPaths],
       );
     } else {
       final ex = errorInterpreter.interpret(
@@ -231,6 +270,7 @@ class YtDlpProvider implements ExtractorProvider {
       yield currentJob.copyWith(
         status: DownloadStatus.failed,
         error: ex.userFriendlyMessage,
+        errorCode: ex.code,
       );
     }
   }

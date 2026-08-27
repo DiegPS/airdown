@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:airdown/core/components/component_downloader.dart';
@@ -51,6 +53,27 @@ void main() {
         componentCubit.state.components[ComponentType.deno]?.isInstalled,
         isFalse,
       );
+    });
+
+    test('shutdown preparation closes active component networking', () async {
+      final pendingDownload = Completer<void>();
+      when(
+        () => mockDownloader.downloadAndInstall(
+          type: ComponentType.ytDlp,
+          preloadedBytes: any(named: 'preloadedBytes'),
+          onProgress: any(named: 'onProgress'),
+        ),
+      ).thenAnswer((_) => pendingDownload.future);
+
+      final installation = componentCubit.installComponent(ComponentType.ytDlp);
+      await Future<void>.delayed(Duration.zero);
+      expect(componentCubit.state.hasActiveOperation, isTrue);
+
+      await componentCubit.prepareForShutdown(graceful: false);
+      verify(() => mockDownloader.close()).called(1);
+
+      pendingDownload.completeError(StateError('shutdown'));
+      expect(await installation, isFalse);
     });
 
     test('loadComponents updates status based on manager responses', () async {
@@ -131,7 +154,7 @@ void main() {
         );
 
         expect(installed, isFalse);
-        expect(componentCubit.state.error, contains('network failure'));
+        expect(componentCubit.state.errorCode, 'installFailed');
         expect(componentCubit.state.downloadingType, isNull);
       },
     );
@@ -218,6 +241,45 @@ void main() {
       expect(ffmpeg.updateAvailable, isFalse);
     });
 
+    test('does not offer an older yt-dlp release as an update', () async {
+      when(() => mockManager.isComponentInstalled(ComponentType.ffmpeg))
+          .thenAnswer((_) async => false);
+      when(() => mockManager.getInstalledVersion(ComponentType.ffmpeg))
+          .thenAnswer((_) async => null);
+      when(() => mockManager.isComponentInstalled(ComponentType.deno))
+          .thenAnswer((_) async => false);
+      when(() => mockManager.getInstalledVersion(ComponentType.deno))
+          .thenAnswer((_) async => null);
+      when(() => mockManager.isComponentInstalled(ComponentType.ytDlp))
+          .thenAnswer((_) async => true);
+      when(() => mockManager.getInstalledVersion(ComponentType.ytDlp))
+          .thenAnswer((_) async => '2026.08.26');
+      when(() => mockManager.getExecutablePath(ComponentType.ytDlp))
+          .thenReturn('C:/AirDown/yt-dlp.exe');
+      when(() => mockManager.getInstallationMetadata(ComponentType.ytDlp))
+          .thenAnswer(
+            (_) async => ComponentInstallationMetadata(
+              binaryVersion: '2026.08.26',
+              sourceReleaseTag: '2026.08.26',
+              releaseChannel: 'stable',
+              installedAt: DateTime(2026, 8, 26),
+            ),
+          );
+      when(() => mockDownloader.fetchLatestVersion(ComponentType.ytDlp))
+          .thenAnswer((_) async => '2026.08.19');
+      when(() => mockDownloader.fetchLatestVersion(ComponentType.ffmpeg))
+          .thenAnswer((_) async => '9.0.1');
+      when(() => mockDownloader.fetchLatestVersion(ComponentType.deno))
+          .thenAnswer((_) async => 'v2.9.5');
+
+      await componentCubit.loadComponents();
+      await componentCubit.checkForUpdates();
+
+      final ytDlp = componentCubit.state.components[ComponentType.ytDlp]!;
+      expect(ytDlp.latestVersion, '2026.08.19');
+      expect(ytDlp.updateAvailable, isFalse);
+    });
+
     test(
       'keeps successful update checks when another official source fails',
       () async {
@@ -238,7 +300,7 @@ void main() {
           componentCubit.state.components[ComponentType.deno]?.latestVersion,
           'v2.9.5',
         );
-        expect(componentCubit.state.error, contains('ffmpeg'));
+        expect(componentCubit.state.errorCode, 'updateFailed');
       },
     );
   });

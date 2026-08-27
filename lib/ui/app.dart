@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../state/download_cubit.dart';
 import '../state/tools_cubit.dart';
 import '../state/component_cubit.dart';
 import '../core/components/component_models.dart';
+import '../core/components/process_runner.dart';
 import '../core/platform/windows_activity_service.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'theme.dart';
@@ -30,6 +30,7 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
   int _selectedIndex = 0;
   bool _isDesktop = false;
   bool _isClosing = false;
+  final Set<int> _focusedNavItems = <int>{};
   final WindowsActivityService _activityService =
       const WindowsActivityService();
 
@@ -64,16 +65,19 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
 
   void _syncSystemActivity() {
     if (!mounted) return;
-    final downloads = context
-        .read<DownloadCubit>()
-        .state
-        .jobs
+    final downloadState = context.read<DownloadCubit>().state;
+    final downloads = downloadState.jobs
         .where((job) => job.status.isActive)
         .toList();
     final tools = context.read<ToolsCubit>().state;
+    final components = context.read<ComponentCubit>().state;
     final values = <double>[
       ...downloads.map((job) => job.progress.clamp(0.0, 1.0)),
+      if (downloadState.isInspecting) 0,
       if (tools.isProcessing) tools.operationProgress.clamp(0.0, 1.0),
+      if (tools.isAnalyzing) 0,
+      if (components.hasActiveOperation)
+        components.downloadProgress.clamp(0.0, 1.0),
     ];
     final active = values.isNotEmpty;
     final progress = active
@@ -88,34 +92,36 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
     _requestClose();
   }
 
+  @visibleForTesting
+  Future<void> requestCloseForTesting() => _requestClose();
+
   Future<void> _requestClose() async {
     if (_isClosing || !mounted) return;
 
-    final queue = context.read<DownloadCubit>().queueService;
+    final downloadCubit = context.read<DownloadCubit>();
+    final queue = downloadCubit.queueService;
     final tools = context.read<ToolsCubit>();
+    final components = context.read<ComponentCubit>();
     final l10n = AppLocalizations.of(context);
     var pauseJobs = true;
-    final hasToolOperation = tools.state.isProcessing;
-    if (queue.hasActiveJobs || hasToolOperation) {
+    final hasToolOperation =
+        tools.state.isProcessing || tools.state.isAnalyzing;
+    final hasInspection = downloadCubit.state.isInspecting;
+    final hasComponentOperation = components.state.hasActiveOperation;
+    final activeOperations = <String>[
+      if (queue.hasActiveJobs) l10n.closeOperationDownloads,
+      if (hasToolOperation) l10n.closeOperationMediaTool,
+      if (hasInspection) l10n.closeOperationInspection,
+      if (hasComponentOperation) l10n.closeOperationComponents,
+    ];
+    if (activeOperations.isNotEmpty) {
       final decision = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
-          title: Text(
-            hasToolOperation
-                ? l10n.activeOperationsTitle
-                : l10n.activeDownloadsTitle,
-          ),
+          title: Text(l10n.activeOperationsTitle),
           content: Text(
-            hasToolOperation && queue.hasActiveJobs
-                ? l10n.activeDownloadsAndToolMessage(queue.activeJobsCount)
-                : (hasToolOperation
-                      ? l10n.activeToolOperationMessage
-                      : (queue.activeJobsCount == 1
-                            ? l10n.oneActiveDownloadMessage
-                            : l10n.manyActiveDownloadsMessage(
-                                queue.activeJobsCount,
-                              ))),
+            l10n.activeCloseOperationsMessage(activeOperations.join(', ')),
           ),
           actions: [
             TextButton(
@@ -139,8 +145,14 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
 
     _isClosing = true;
     try {
+      await downloadCubit.cancelInspection();
       await tools.cancelActiveOperation();
+      await components.prepareForShutdown(graceful: pauseJobs);
       await queue.shutdown(pauseJobs: pauseJobs);
+      final processRunner = components.componentManager.processRunner;
+      if (processRunner is TrackingProcessRunner) {
+        await processRunner.terminateActiveProcesses(force: !pauseJobs);
+      }
       if (_isDesktop) {
         await windowManager.setPreventClose(false);
         await windowManager.close();
@@ -161,13 +173,25 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
     return MultiBlocListener(
       listeners: [
         BlocListener<DownloadCubit, DownloadState>(
-          listenWhen: (previous, current) => previous.jobs != current.jobs,
+          listenWhen: (previous, current) =>
+              previous.jobs != current.jobs ||
+              previous.isInspecting != current.isInspecting,
           listener: (_, _) => _syncSystemActivity(),
         ),
         BlocListener<ToolsCubit, ToolsState>(
           listenWhen: (previous, current) =>
               previous.isProcessing != current.isProcessing ||
+              previous.isAnalyzing != current.isAnalyzing ||
               previous.operationProgress != current.operationProgress,
+          listener: (_, _) => _syncSystemActivity(),
+        ),
+        BlocListener<ComponentCubit, ComponentState>(
+          listenWhen: (previous, current) =>
+              previous.isLoading != current.isLoading ||
+              previous.downloadingType != current.downloadingType ||
+              previous.isCheckingUpdates != current.isCheckingUpdates ||
+              previous.isDetectingHardware != current.isDetectingHardware ||
+              previous.downloadProgress != current.downloadProgress,
           listener: (_, _) => _syncSystemActivity(),
         ),
       ],
@@ -223,7 +247,8 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
                               ),
                               child: Text(
                                 l10n.navigation,
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 10,
                                   fontWeight: FontWeight.w800,
                                   color: AirDownTheme.of(context).textMuted,
@@ -262,68 +287,106 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
                             const Spacer(),
 
                             // Storage / System Health Card
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AirDownTheme.of(context).cardDark,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: AirDownTheme.of(context).borderSubtle,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        decoration: BoxDecoration(
-                                          color: componentState.isLoading
-                                              ? AirDownTheme.of(context)
-                                                    .accentWarning
-                                              : (allEnginesReady
-                                                    ? AirDownTheme.of(context)
-                                                          .accentSuccess
-                                                    : AirDownTheme.of(context)
-                                                          .accentError),
-                                          shape: BoxShape.circle,
+                            Tooltip(
+                              message: l10n.openComponents,
+                              child: Semantics(
+                                button: true,
+                                label: l10n.openComponents,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () =>
+                                        setState(() => _selectedIndex = 3),
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 64,
+                                      ),
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AirDownTheme.of(context)
+                                            .cardDark,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AirDownTheme.of(context)
+                                              .borderSubtle,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          componentState.isLoading
-                                              ? l10n.enginesLoading
-                                              : (allEnginesReady
-                                                    ? l10n.enginesReady
-                                                    : l10n.enginesMissing),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: AirDownTheme.of(context)
-                                                .textPrimary,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 7,
+                                                height: 7,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      componentState.isLoading
+                                                      ? AirDownTheme.of(context)
+                                                            .accentWarning
+                                                      : (allEnginesReady
+                                                            ? AirDownTheme.of(
+                                                                context,
+                                                              ).accentSuccess
+                                                            : AirDownTheme.of(
+                                                                context,
+                                                              ).accentError),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  componentState.isLoading
+                                                      ? l10n.enginesLoading
+                                                      : (allEnginesReady
+                                                            ? l10n.enginesReady
+                                                            : l10n.enginesMissing),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontFamily:
+                                                        'Plus Jakarta Sans',
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AirDownTheme.of(
+                                                      context,
+                                                    ).textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 16,
+                                                color: AirDownTheme.of(context)
+                                                    .textMuted,
+                                              ),
+                                            ],
                                           ),
-                                        ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            !allEnginesReady
+                                                ? l10n.installRequiredEngines
+                                                : (gpuReady
+                                                      ? l10n.gpuAvailable
+                                                      : l10n.cpuProcessingAvailable),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontFamily: 'Plus Jakarta Sans',
+                                              fontSize: 11,
+                                              color: AirDownTheme.of(context)
+                                                  .textMuted,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    !allEnginesReady
-                                        ? l10n.installRequiredEngines
-                                        : (gpuReady
-                                              ? l10n.gpuAvailable
-                                              : l10n.cpuProcessingAvailable),
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11,
-                                      color: AirDownTheme.of(context).textMuted,
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ],
@@ -343,8 +406,18 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
                               _selectedIndex = 1;
                             });
                           },
+                          onNavigateToComponents: () {
+                            setState(() {
+                              _selectedIndex = 3;
+                            });
+                          },
                         ),
                         QueueView(
+                          onNavigateToDownloads: () {
+                            setState(() {
+                              _selectedIndex = 0;
+                            });
+                          },
                           onNavigateToTools: (filePath) {
                             setState(() {
                               _selectedIndex = 2;
@@ -372,74 +445,100 @@ class _AirDownAppRootState extends State<AirDownAppRoot> with WindowListener {
     int badgeCount = 0,
   }) {
     final isSelected = _selectedIndex == index;
+    final isFocused = _focusedNavItems.contains(index);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AirDownTheme.of(context).cardDarkElevated
-                : Colors.transparent,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: ExcludeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected
-                  ? AirDownTheme.of(context).borderMedium
-                  : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 18,
+            focusColor: Colors.transparent,
+            onFocusChange: (focused) {
+              setState(() {
+                if (focused) {
+                  _focusedNavItems.add(index);
+                } else {
+                  _focusedNavItems.remove(index);
+                }
+              });
+            },
+            onTap: () {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 100),
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
                 color: isSelected
-                    ? AirDownTheme.of(context).accentTeal
-                    : AirDownTheme.of(context).textSecondary,
+                    ? AirDownTheme.of(context).cardDarkElevated
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isFocused
+                      ? AirDownTheme.of(context).accentTeal
+                      : isSelected
+                      ? AirDownTheme.of(context).borderMedium
+                      : Colors.transparent,
+                  width: 1.5,
+                ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
                     color: isSelected
-                        ? AirDownTheme.of(context).textPrimary
+                        ? AirDownTheme.of(context).accentTeal
                         : AirDownTheme.of(context).textSecondary,
                   ),
-                ),
-              ),
-              if (badgeCount > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AirDownTheme.of(context).accentTeal,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '$badgeCount',
-                    style: AirDownTheme.monoStyle(
-                      context,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: const Color(0xFF051714),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
+                        fontSize: 13,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: isSelected
+                            ? AirDownTheme.of(context).textPrimary
+                            : AirDownTheme.of(context).textSecondary,
+                      ),
                     ),
                   ),
-                ),
-            ],
+                  if (badgeCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AirDownTheme.of(context).accentTeal,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$badgeCount',
+                        style: AirDownTheme.monoStyle(
+                          context,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF051714),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../components/process_runner.dart';
+import '../diagnostics/app_diagnostics.dart';
 import 'download_history_storage.dart';
 import 'download_job.dart';
 import 'extractor_provider.dart';
 import 'ffprobe_verifier.dart';
+import 'preset_engine.dart';
 
 typedef ProcessTerminator = Future<void> Function(Process process, bool force);
 typedef OutputFileExists = bool Function(String path);
@@ -27,6 +29,7 @@ class DownloadQueueService {
   final List<DownloadJob> _jobs = [];
   final Map<String, StreamSubscription<DownloadJob>> _subscriptions = {};
   final Map<String, Process> _processes = {};
+  final Map<String, int> _runTokens = {};
   final StreamController<List<DownloadJob>> _jobsController =
       StreamController<List<DownloadJob>>.broadcast();
   final StreamController<Object> _persistenceErrorsController =
@@ -35,6 +38,7 @@ class DownloadQueueService {
   Object? lastHistoryPersistenceError;
   bool _isShuttingDown = false;
   bool _isDisposed = false;
+  int _nextRunToken = 0;
 
   DownloadQueueService({
     required this.extractorProvider,
@@ -106,6 +110,7 @@ class DownloadQueueService {
     }
 
     if (job.status.isActive) {
+      _invalidateRun(id);
       await _subscriptions[id]?.cancel();
       _subscriptions.remove(id);
       await _stopProcessGracefully(id);
@@ -134,6 +139,7 @@ class DownloadQueueService {
     final index = _jobs.indexWhere((j) => j.id == id);
     if (index == -1) return;
 
+    _invalidateRun(id);
     await _subscriptions[id]?.cancel();
     _subscriptions.remove(id);
     await _stopProcessGracefully(id);
@@ -225,6 +231,8 @@ class DownloadQueueService {
 
   void _startJob(DownloadJob job) {
     final id = job.id;
+    final runToken = ++_nextRunToken;
+    _runTokens[id] = runToken;
     final startIdx = _jobs.indexWhere((j) => j.id == id);
     if (startIdx != -1) {
       _jobs[startIdx] = job.copyWith(status: DownloadStatus.downloading);
@@ -235,57 +243,36 @@ class DownloadQueueService {
       job,
       ffmpegLocation: ffmpegLocation,
       onProcessStarted: (proc) {
-        _processes[id] = proc;
+        if (_isCurrentRun(id, runToken)) {
+          _processes[id] = proc;
+        } else {
+          unawaited(_processTerminator(proc, true));
+        }
       },
     );
 
     _subscriptions[id] = stream.listen(
       (updatedJob) async {
-        final idx = _jobs.indexWhere((j) => j.id == id);
-        if (idx == -1) return;
+        final subscription = _subscriptions[id];
+        subscription?.pause();
+        try {
+          if (!_isCurrentRun(id, runToken)) return;
+          final idx = _jobs.indexWhere((j) => j.id == id);
+          if (idx == -1) return;
 
-        if (updatedJob.status == DownloadStatus.skipped) {
-          _jobs[idx] = updatedJob;
-          _cleanupJob(id);
-          _notify();
-          _saveHistory();
-          _processNext();
-        } else if (updatedJob.status == DownloadStatus.completed) {
-          if (!outputFileExists(updatedJob.outputPath)) {
-            _jobs[idx] = updatedJob.copyWith(
-              status: DownloadStatus.failed,
-              error: 'El motor terminó sin producir el archivo esperado. Puede haber sido omitido por el historial de duplicados.',
-            );
+          if (updatedJob.status == DownloadStatus.skipped) {
+            _jobs[idx] = updatedJob;
             _cleanupJob(id);
             _notify();
             _saveHistory();
             _processNext();
-            return;
-          }
-
-          if (updatedJob.burnSubtitles) {
-            _jobs[idx] = updatedJob.copyWith(
-              status: DownloadStatus.processing,
-              progress: 0,
-            );
-            _notify();
-            try {
-              await _burnDownloadedSubtitles(
-                updatedJob,
-                onProgress: (progress) {
-                  final progressIndex = _jobs.indexWhere((job) => job.id == id);
-                  if (progressIndex == -1) return;
-                  _jobs[progressIndex] = _jobs[progressIndex].copyWith(
-                    status: DownloadStatus.processing,
-                    progress: progress,
-                  );
-                  _notify();
-                },
-              );
-            } catch (error) {
+          } else if (updatedJob.status == DownloadStatus.completed) {
+            updatedJob = await _registerProducedFiles(updatedJob);
+            if (!outputFileExists(updatedJob.outputPath)) {
               _jobs[idx] = updatedJob.copyWith(
                 status: DownloadStatus.failed,
-                error: 'No se pudieron quemar los subtítulos: $error',
+                error: 'El motor terminó sin producir el archivo esperado. Puede haber sido omitido por el historial de duplicados.',
+                errorCode: 'outputMissing',
               );
               _cleanupJob(id);
               _notify();
@@ -293,85 +280,145 @@ class DownloadQueueService {
               _processNext();
               return;
             }
-          }
 
-          // Perform FFprobe verification if available
-          if (ffprobeVerifier != null) {
-            _jobs[idx] = updatedJob.copyWith(status: DownloadStatus.verifying);
-            _notify();
-
-            final verifyRes = await ffprobeVerifier!.verifyFile(
-              updatedJob.outputPath,
-            );
-            if (!verifyRes.isValid) {
+            if (updatedJob.burnSubtitles) {
               _jobs[idx] = updatedJob.copyWith(
-                status: DownloadStatus.failed,
-                error: 'Verificación fallida: ${verifyRes.error}',
+                status: DownloadStatus.processing,
+                progress: 0,
               );
-              _cleanupJob(id);
               _notify();
-              _saveHistory();
-              _processNext();
-              return;
-            }
-          }
-
-          _jobs[idx] = updatedJob;
-          _cleanupJob(id);
-          _notify();
-          _saveHistory();
-          _processNext();
-        } else if (updatedJob.status == DownloadStatus.failed) {
-          // Check for outdated extractor self-healing
-          final err = (updatedJob.error ?? '').toLowerCase();
-          if (_isOutdatedExtractorError(err) &&
-              onOutdatedExtractorDetected != null &&
-              updatedJob.extractorRepairAttempts < 1) {
-            _cleanupJob(id);
-            _jobs[idx] = updatedJob.copyWith(
-              status: DownloadStatus.queued,
-              error: 'Actualizando motor y reintentando automáticamente...',
-              extractorRepairAttempts: updatedJob.extractorRepairAttempts + 1,
-            );
-            _notify();
-            _saveHistory();
-
-            try {
-              await _repairExtractor();
-            } catch (error) {
-              final failedIdx = _jobs.indexWhere((job) => job.id == id);
-              if (failedIdx != -1) {
-                _jobs[failedIdx] = _jobs[failedIdx].copyWith(
-                  status: DownloadStatus.failed,
-                  error: 'No se pudo actualizar el motor de descargas: $error',
+              try {
+                await _burnDownloadedSubtitles(
+                  updatedJob,
+                  onProgress: (progress) {
+                    if (!_isCurrentRun(id, runToken)) return;
+                    final progressIndex = _jobs.indexWhere(
+                      (job) => job.id == id,
+                    );
+                    if (progressIndex == -1) return;
+                    _jobs[progressIndex] = _jobs[progressIndex].copyWith(
+                      status: DownloadStatus.processing,
+                      progress: progress,
+                    );
+                    _notify();
+                  },
                 );
+                if (!_isCurrentRun(id, runToken)) return;
+              } catch (error) {
+                if (!_isCurrentRun(id, runToken)) return;
+                _jobs[idx] = updatedJob.copyWith(
+                  status: DownloadStatus.failed,
+                  error: 'No se pudieron quemar los subtítulos: $error',
+                  errorCode: 'subtitleBurnFailed',
+                );
+                _cleanupJob(id);
                 _notify();
                 _saveHistory();
+                _processNext();
+                return;
               }
+            }
+
+            // Perform FFprobe verification if available
+            if (ffprobeVerifier != null) {
+              _jobs[idx] = updatedJob.copyWith(
+                status: DownloadStatus.verifying,
+              );
+              _notify();
+
+              final verifyRes = await ffprobeVerifier!.verifyFile(
+                updatedJob.outputPath,
+              );
+              if (!_isCurrentRun(id, runToken)) return;
+              if (!verifyRes.isValid) {
+                _jobs[idx] = updatedJob.copyWith(
+                  status: DownloadStatus.failed,
+                  error: 'Verificación fallida: ${verifyRes.error}',
+                  errorCode: 'verificationFailed',
+                );
+                _cleanupJob(id);
+                _notify();
+                _saveHistory();
+                _processNext();
+                return;
+              }
+            }
+
+            _jobs[idx] = updatedJob;
+            _cleanupJob(id);
+            _notify();
+            _saveHistory();
+            _processNext();
+          } else if (updatedJob.status == DownloadStatus.failed) {
+            // Check for outdated extractor self-healing
+            final err = (updatedJob.error ?? '').toLowerCase();
+            if (_isOutdatedExtractorError(err) &&
+                onOutdatedExtractorDetected != null &&
+                updatedJob.extractorRepairAttempts < 1) {
+              _cleanupJob(id, runToken: runToken, invalidateRun: false);
+              _jobs[idx] = updatedJob.copyWith(
+                status: DownloadStatus.queued,
+                error: 'Actualizando motor y reintentando automáticamente...',
+                errorCode: 'repairingExtractor',
+                extractorRepairAttempts: updatedJob.extractorRepairAttempts + 1,
+              );
+              _notify();
+              _saveHistory();
+
+              try {
+                await _repairExtractor();
+                if (!_isCurrentRun(id, runToken)) return;
+              } catch (error) {
+                if (!_isCurrentRun(id, runToken)) return;
+                final failedIdx = _jobs.indexWhere((job) => job.id == id);
+                if (failedIdx != -1) {
+                  _jobs[failedIdx] = _jobs[failedIdx].copyWith(
+                    status: DownloadStatus.failed,
+                    error:
+                        'No se pudo actualizar el motor de descargas: $error',
+                    errorCode: 'extractorRepairFailed',
+                  );
+                  _notify();
+                  _saveHistory();
+                }
+                _processNext();
+                return;
+              }
+
               _processNext();
               return;
             }
 
+            _jobs[idx] = updatedJob;
+            _cleanupJob(id);
+            _notify();
+            _saveHistory();
             _processNext();
-            return;
+          } else {
+            _jobs[idx] = updatedJob;
+            _notify();
           }
-
-          _jobs[idx] = updatedJob;
-          _cleanupJob(id);
-          _notify();
-          _saveHistory();
-          _processNext();
-        } else {
-          _jobs[idx] = updatedJob;
-          _notify();
+        } finally {
+          if (_isCurrentRun(id, runToken) &&
+              identical(_subscriptions[id], subscription)) {
+            subscription?.resume();
+          }
         }
       },
       onError: (err) {
+        if (!_isCurrentRun(id, runToken)) return;
+        AppDiagnostics.record(
+          'downloads.provider_stream_failed',
+          level: AppDiagnosticLevel.error,
+          error: err,
+          data: {'jobId': id},
+        );
         final idx = _jobs.indexWhere((j) => j.id == id);
         if (idx != -1) {
           _jobs[idx] = _jobs[idx].copyWith(
             status: DownloadStatus.failed,
-            error: err.toString(),
+            error: 'La comunicación con el motor de descargas se interrumpió.',
+            errorCode: 'downloadInterrupted',
           );
         }
         _cleanupJob(id);
@@ -380,7 +427,18 @@ class DownloadQueueService {
         _processNext();
       },
       onDone: () {
-        _cleanupJob(id);
+        if (!_isCurrentRun(id, runToken)) return;
+        final idx = _jobs.indexWhere((job) => job.id == id);
+        if (idx != -1 && _jobs[idx].status.isActive) {
+          _jobs[idx] = _jobs[idx].copyWith(
+            status: DownloadStatus.failed,
+            error: 'El motor terminó antes de informar un resultado final.',
+            errorCode: 'downloadInterrupted',
+          );
+          _notify();
+          _saveHistory();
+        }
+        _cleanupJob(id, runToken: runToken);
         _processNext();
       },
     );
@@ -388,7 +446,49 @@ class DownloadQueueService {
 
   static bool _systemOutputFileExists(String path) => File(path).existsSync();
 
-  void _cleanupJob(String id) {
+  Future<DownloadJob> _registerProducedFiles(DownloadJob job) async {
+    final paths = <String>{
+      job.outputPath,
+      ...job.outputPaths.where((path) => path.isNotEmpty),
+    };
+    if (job.splitChapters) {
+      final chapterDirectory = Directory(
+        const PresetEngine().buildChapterOutputDirectory(job.outputPath),
+      );
+      try {
+        if (await chapterDirectory.exists()) {
+          final chapterFiles = await chapterDirectory
+              .list()
+              .where((entry) => entry is File)
+              .cast<File>()
+              .map((file) => file.path)
+              .toList();
+          chapterFiles.sort();
+          paths.addAll(chapterFiles);
+        }
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'downloads.chapter_outputs_scan_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'jobId': job.id},
+        );
+        // The main file remains usable even if the chapter folder cannot be read.
+      }
+    }
+    return job.copyWith(outputPaths: paths.toList(growable: false));
+  }
+
+  bool _isCurrentRun(String id, int runToken) =>
+      _runTokens[id] == runToken && !_isShuttingDown && !_isDisposed;
+
+  void _invalidateRun(String id) {
+    _runTokens.remove(id);
+  }
+
+  void _cleanupJob(String id, {int? runToken, bool invalidateRun = true}) {
+    if (runToken != null && _runTokens[id] != runToken) return;
+    if (invalidateRun) _runTokens.remove(id);
     _subscriptions[id]?.cancel();
     _subscriptions.remove(id);
     _processes.remove(id);
@@ -547,17 +647,44 @@ class DownloadQueueService {
         try {
           await _processTerminator(process, true);
           await process.exitCode.timeout(const Duration(seconds: 1));
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppDiagnostics.record(
+            'process.force_termination_failed',
+            error: error,
+            stackTrace: stackTrace,
+            data: {'jobId': id},
+          );
+        }
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'process.graceful_termination_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'jobId': id},
+      );
       if (!forceImmediately) {
         try {
           await _processTerminator(process, true);
-        } catch (_) {}
+        } catch (forceError, forceStackTrace) {
+          AppDiagnostics.record(
+            'process.force_termination_failed',
+            error: forceError,
+            stackTrace: forceStackTrace,
+            data: {'jobId': id},
+          );
+        }
       } else {
         try {
           process.kill(ProcessSignal.sigkill);
-        } catch (_) {}
+        } catch (killError, killStackTrace) {
+          AppDiagnostics.record(
+            'process.direct_kill_failed',
+            error: killError,
+            stackTrace: killStackTrace,
+            data: {'jobId': id},
+          );
+        }
       }
     }
   }
@@ -577,7 +704,14 @@ class DownloadQueueService {
           runInShell: false,
         ).timeout(const Duration(seconds: 1));
         if (result.exitCode == 0) return;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'process.taskkill_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'pid': process.pid, 'force': force},
+        );
+      }
 
       // A forced direct kill is the final fallback if taskkill is unavailable.
       if (force) {
@@ -595,6 +729,7 @@ class DownloadQueueService {
   }) async {
     if (_isDisposed) return;
     _isShuttingDown = true;
+    _runTokens.clear();
 
     for (var index = 0; index < _jobs.length; index++) {
       final job = _jobs[index];
@@ -615,6 +750,11 @@ class DownloadQueueService {
       } catch (error) {
         // A storage failure must never leave yt-dlp/FFmpeg running.
         lastHistoryPersistenceError = error;
+        AppDiagnostics.record(
+          'history.shutdown_flush_failed',
+          level: AppDiagnosticLevel.error,
+          error: error,
+        );
       }
     }
 
@@ -622,10 +762,17 @@ class DownloadQueueService {
       _subscriptions.values.map((subscription) async {
         try {
           await subscription.cancel();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppDiagnostics.record(
+            'downloads.subscription_cancel_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
       }),
     );
     _subscriptions.clear();
+    _runTokens.clear();
 
     final processIds = _processes.keys.toList(growable: false);
     await Future.wait(
@@ -642,9 +789,15 @@ class DownloadQueueService {
   }
 
   bool _isOutdatedExtractorError(String error) {
-    return error.contains('nsig') ||
-        error.contains('desactualizado') ||
-        error.contains('signature');
+    return error.contains(
+          'motor de compatibilidad parece estar desactualizado',
+        ) ||
+        error.contains('nsig extraction failed') ||
+        error.contains('signature extraction failed') ||
+        error.contains('signature solving failed') ||
+        error.contains('failed to decrypt signature') ||
+        error.contains('javascript challenge failed') ||
+        error.contains('js challenge failed');
   }
 
   Future<void> _repairExtractor() {
@@ -669,10 +822,18 @@ class DownloadQueueService {
       sub.cancel();
     }
     _subscriptions.clear();
+    _runTokens.clear();
     for (final proc in _processes.values) {
       try {
         proc.kill();
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'downloads.dispose_kill_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'pid': proc.pid},
+        );
+      }
     }
     _processes.clear();
     _disposeResources();

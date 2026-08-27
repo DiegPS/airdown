@@ -110,4 +110,87 @@ void main() {
       expect(receivedSplitChapters, isTrue);
     },
   );
+
+  testWidgets('resets advanced options when a different medium is loaded', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    const first = MediaInfo(
+      id: 'first',
+      title: 'First video',
+      durationSeconds: 120,
+      url: 'https://example.com/first',
+      extractor: 'test',
+    );
+    const second = MediaInfo(
+      id: 'second',
+      title: 'Second video',
+      durationSeconds: 180,
+      url: 'https://example.com/second',
+      extractor: 'test',
+    );
+    bool? receivedSplit;
+
+    Widget app(MediaInfo media) => MaterialApp(
+      locale: const Locale('es'),
+      localizationsDelegates: testLocalizationsDelegates,
+      supportedLocales: testSupportedLocales,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: MediaPreviewCard(
+            mediaInfo: media,
+            onDownloadSingle:
+                (
+                  preset, {
+                  embedSubtitles = false,
+                  burnSubtitles = false,
+                  subtitleLanguages,
+                  sponsorblockRemove = false,
+                  downloadSection,
+                  concurrentFragments = 4,
+                  splitChapters = false,
+                  customFormatSelector,
+                  audioMultiStreams = false,
+                  selectedAudioLanguage,
+                  playlistItems,
+                  matchFilters,
+                }) {
+                  receivedSplit = splitChapters;
+                },
+            onOpenPlaylist: () {},
+            onClose: () {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app(first));
+    await tester.tap(
+      find.text('Opciones Avanzadas (Multiaudio, Filtros, Subtítulos)'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Dividir automáticamente por Capítulos (--split-chapters)'),
+    );
+
+    await tester.pumpWidget(app(second));
+    await tester.pumpAndSettle();
+    expect(find.text('Second video'), findsOneWidget);
+    expect(
+      find.text('Dividir automáticamente por Capítulos (--split-chapters)'),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.text('Opciones Avanzadas (Multiaudio, Filtros, Subtítulos)'),
+    );
+    await tester.pumpAndSettle();
+    final download = find.text('Descargar Ahora');
+    await tester.ensureVisible(download);
+    await tester.tap(download);
+    expect(receivedSplit, isFalse);
+  });
 }

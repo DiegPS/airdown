@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/components/component_models.dart';
 import '../../core/downloader/preset_engine.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../l10n/localization_extensions.dart';
@@ -11,14 +11,35 @@ import '../../state/download_cubit.dart';
 import '../../state/settings_cubit.dart';
 import '../theme.dart';
 import '../widgets/capability_banner.dart';
+import '../widgets/engine_setup_card.dart';
 import '../widgets/media_preview_card.dart';
 import '../widgets/url_input_bar.dart';
 import 'playlist_dialog.dart';
 
-class HomeView extends StatelessWidget {
+class HomeView extends StatefulWidget {
   final VoidCallback onNavigateToQueue;
+  final VoidCallback onNavigateToComponents;
 
-  const HomeView({super.key, required this.onNavigateToQueue});
+  const HomeView({
+    super.key,
+    required this.onNavigateToQueue,
+    required this.onNavigateToComponents,
+  });
+
+  @override
+  State<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<HomeView> {
+  bool _setupDismissed = false;
+
+  Future<void> _installRecommended(ComponentCubit componentCubit) async {
+    for (final type in ComponentType.values) {
+      if (componentCubit.state.components[type]?.isInstalled == true) continue;
+      final installed = await componentCubit.installComponent(type);
+      if (!installed || !mounted) return;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +70,8 @@ class HomeView extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.fade,
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
                             color: AirDownTheme.of(context).textPrimary,
@@ -59,7 +81,8 @@ class HomeView extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           l10n.pasteAnyMediaLink,
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 13,
                             color: AirDownTheme.of(context).textSecondary,
                           ),
@@ -74,13 +97,58 @@ class HomeView extends StatelessWidget {
                       label: Text(
                         l10n.downloadsInProgress(downloadState.activeCount),
                       ),
-                      onPressed: onNavigateToQueue,
+                      onPressed: widget.onNavigateToQueue,
                     ),
                   ],
                 ],
               ),
 
               const SizedBox(height: 22),
+
+              AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                reverseDuration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 140),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SizeTransition(
+                    sizeFactor: animation,
+                    alignment: Alignment.topCenter,
+                    child: child,
+                  ),
+                ),
+                child:
+                    !componentState.isLoading &&
+                        !_setupDismissed &&
+                        ComponentType.values.any(
+                          (type) =>
+                              componentState.components[type]?.isInstalled !=
+                              true,
+                        )
+                    ? Column(
+                        key: const ValueKey('engine-setup'),
+                        children: [
+                          EngineSetupCard(
+                            components: componentState.components,
+                            installingType: componentState.downloadingType,
+                            installProgress: componentState.downloadProgress,
+                            onInstallRecommended:
+                                componentState.hasActiveOperation
+                                ? null
+                                : () => _installRecommended(componentCubit),
+                            onChooseComponents: widget.onNavigateToComponents,
+                            onDismiss: () {
+                              setState(() => _setupDismissed = true);
+                            },
+                          ),
+                          const SizedBox(height: 22),
+                        ],
+                      )
+                    : const SizedBox.shrink(key: ValueKey('engines-ready')),
+              ),
 
               // Search / URL Input
               UrlInputBar(
@@ -92,7 +160,8 @@ class HomeView extends StatelessWidget {
               ),
 
               // Inspect Error Banner
-              if (downloadState.inspectError != null) ...[
+              if (downloadState.inspectErrorCode != null ||
+                  downloadState.inspectError != null) ...[
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.all(14),
@@ -113,8 +182,11 @@ class HomeView extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          downloadState.inspectError!,
-                          style: GoogleFonts.plusJakartaSans(
+                          l10n.inspectionFailure(
+                            downloadState.inspectErrorCode,
+                          ),
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             color: AirDownTheme.of(context).accentError,
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
@@ -126,11 +198,13 @@ class HomeView extends StatelessWidget {
                 ),
               ],
 
-              if (componentState.error != null) ...[
+              if (componentState.errorCode != null ||
+                  componentState.error != null) ...[
                 const SizedBox(height: 16),
                 Text(
-                  componentState.error!,
-                  style: GoogleFonts.plusJakartaSans(
+                  l10n.componentFailure(componentState.errorCode),
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     color: AirDownTheme.of(context).accentError,
                     fontSize: 12,
                   ),
@@ -189,7 +263,7 @@ class HomeView extends StatelessWidget {
                       return;
                     }
                     downloadCubit.proceedAfterCapabilityInstall();
-                    onNavigateToQueue();
+                    widget.onNavigateToQueue();
                   },
                   onDismiss: () {
                     downloadCubit.dismissCapabilityPrompt();
@@ -252,7 +326,7 @@ class HomeView extends StatelessWidget {
                           playlistItems: playlistItems,
                           matchFilters: matchFilters,
                         );
-                        if (enqueued) onNavigateToQueue();
+                        if (enqueued) widget.onNavigateToQueue();
                       },
                   onOpenPlaylist: () {
                     showDialog(
@@ -293,7 +367,7 @@ class HomeView extends StatelessWidget {
                                     downloadArchive: archivePath,
                                     concatPlaylist: concatPlaylist,
                                   );
-                              if (enqueued) onNavigateToQueue();
+                              if (enqueued) widget.onNavigateToQueue();
                             },
                       ),
                     );
@@ -308,21 +382,32 @@ class HomeView extends StatelessWidget {
 
               // Presets & Recipes Header
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    l10n.quickRecipes,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AirDownTheme.of(context).textPrimary,
+                  Expanded(
+                    child: Text(
+                      l10n.quickRecipes,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AirDownTheme.of(context).textPrimary,
+                      ),
                     ),
                   ),
-                  Text(
-                    l10n.optimizedConfigurations,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      color: AirDownTheme.of(context).textMuted,
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: Text(
+                      l10n.optimizedConfigurations,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
+                        fontSize: 12,
+                        color: AirDownTheme.of(context).textMuted,
+                      ),
                     ),
                   ),
                 ],
@@ -333,163 +418,180 @@ class HomeView extends StatelessWidget {
               Row(
                 children: DownloadRecipe.standardRecipes.map((recipe) {
                   return Expanded(
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: downloadState.inspectedMedia == null
-                            ? null
-                            : () async {
-                                final archivePath =
-                                    settingsState.enableDownloadArchive
-                                    ? p.join(
-                                        settingsState.downloadDirectory,
-                                        '.airdown_archive.txt',
-                                      )
-                                    : null;
-                                final enqueued = await downloadCubit
-                                    .requestDownload(
-                                      mediaInfo: downloadState.inspectedMedia!,
-                                      preset: recipe.preset,
-                                      outputDir:
-                                          settingsState.downloadDirectory,
-                                      embedSubtitles:
-                                          recipe.embedSubtitles ||
-                                          settingsState.autoEmbedSubtitles,
-                                      subtitleLanguages:
-                                          settingsState.defaultSubtitleLanguage,
-                                      sponsorblockRemove:
-                                          settingsState.autoSponsorBlock,
-                                      concurrentFragments:
-                                          settingsState.turboFragments,
-                                      browserCookies:
-                                          settingsState.browserCookies,
-                                      rateLimit: settingsState.rateLimit,
-                                      downloadArchive: archivePath,
-                                    );
-                                if (enqueued) onNavigateToQueue();
-                              },
-                        child: Container(
-                          margin: const EdgeInsets.only(right: 12),
-                          decoration: BoxDecoration(
-                            color: AirDownTheme.of(context).cardDark,
+                    child: Tooltip(
+                      message: downloadState.inspectedMedia == null
+                          ? l10n.recipesRequireInspection
+                          : l10n.recipeName(recipe),
+                      child: Opacity(
+                        opacity: downloadState.inspectedMedia == null ? 0.5 : 1,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AirDownTheme.of(context).borderSubtle,
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                            onTap: downloadState.inspectedMedia == null
+                                ? null
+                                : () async {
+                                    final archivePath =
+                                        settingsState.enableDownloadArchive
+                                        ? p.join(
+                                            settingsState.downloadDirectory,
+                                            '.airdown_archive.txt',
+                                          )
+                                        : null;
+                                    final enqueued = await downloadCubit
+                                        .requestDownload(
+                                          mediaInfo:
+                                              downloadState.inspectedMedia!,
+                                          preset: recipe.preset,
+                                          outputDir:
+                                              settingsState.downloadDirectory,
+                                          embedMetadata: recipe.embedMetadata,
+                                          embedThumbnail: recipe.embedThumbnail,
+                                          embedSubtitles:
+                                              recipe.embedSubtitles ||
+                                              settingsState.autoEmbedSubtitles,
+                                          subtitleLanguages: settingsState
+                                              .defaultSubtitleLanguage,
+                                          sponsorblockRemove:
+                                              settingsState.autoSponsorBlock,
+                                          concurrentFragments:
+                                              settingsState.turboFragments,
+                                          browserCookies:
+                                              settingsState.browserCookies,
+                                          rateLimit: settingsState.rateLimit,
+                                          downloadArchive: archivePath,
+                                        );
+                                    if (enqueued) widget.onNavigateToQueue();
+                                  },
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 12),
+                              decoration: BoxDecoration(
+                                color: AirDownTheme.of(context).cardDark,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AirDownTheme.of(context).borderSubtle,
+                                ),
+                              ),
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(7),
+                                        decoration: BoxDecoration(
+                                          color: AirDownTheme.of(context)
+                                              .cardDarkElevated,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                          border: Border.all(
+                                            color: AirDownTheme.of(context)
+                                                .borderMedium,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          recipe.preset.type == PresetType.video
+                                              ? Icons.videocam_rounded
+                                              : Icons.music_note_rounded,
+                                          color: AirDownTheme.of(context)
+                                              .accentTeal,
+                                          size: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          l10n.recipeName(recipe),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily: 'Plus Jakarta Sans',
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                            color: AirDownTheme.of(context)
+                                                .textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
                                   Container(
-                                    padding: const EdgeInsets.all(7),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2.5,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: AirDownTheme.of(context)
-                                          .cardDarkElevated,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: AirDownTheme.of(context)
-                                            .borderMedium,
-                                      ),
+                                      color: AirDownTheme.of(context).bgSurface,
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
-                                    child: Icon(
-                                      recipe.preset.type == PresetType.video
-                                          ? Icons.videocam_rounded
-                                          : Icons.music_note_rounded,
-                                      color: AirDownTheme.of(context)
-                                          .accentTeal,
-                                      size: 16,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
                                     child: Text(
-                                      l10n.recipeName(recipe),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13,
+                                      l10n.presetLabel(recipe.preset),
+                                      style: AirDownTheme.monoStyle(
+                                        context,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
                                         color: AirDownTheme.of(context)
-                                            .textPrimary,
+                                            .accentTeal,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AirDownTheme.of(context).bgSurface,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  l10n.presetLabel(recipe.preset),
-                                  style: AirDownTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: AirDownTheme.of(context).accentTeal,
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (recipe.embedMetadata)
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.check_rounded,
+                                              size: 12,
+                                              color: AirDownTheme.of(context)
+                                                  .accentSuccess,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              l10n.metadata,
+                                              style: TextStyle(
+                                                fontFamily: 'Plus Jakarta Sans',
+                                                fontSize: 11,
+                                                color: AirDownTheme.of(context)
+                                                    .textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      if (recipe.embedThumbnail)
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.check_rounded,
+                                              size: 12,
+                                              color: AirDownTheme.of(context)
+                                                  .accentSuccess,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              l10n.artwork,
+                                              style: TextStyle(
+                                                fontFamily: 'Plus Jakarta Sans',
+                                                fontSize: 11,
+                                                color: AirDownTheme.of(context)
+                                                    .textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                    ],
                                   ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                children: [
-                                  if (recipe.embedMetadata)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.check_rounded,
-                                          size: 12,
-                                          color: AirDownTheme.of(context)
-                                              .accentSuccess,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          l10n.metadata,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontSize: 11,
-                                            color: AirDownTheme.of(context)
-                                                .textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  if (recipe.embedThumbnail)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.check_rounded,
-                                          size: 12,
-                                          color: AirDownTheme.of(context)
-                                              .accentSuccess,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          l10n.artwork,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontSize: 11,
-                                            color: AirDownTheme.of(context)
-                                                .textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
                                 ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -534,7 +636,8 @@ class HomeView extends StatelessWidget {
                         children: [
                           Text(
                             l10n.decoupledCapabilities,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
                               color: AirDownTheme.of(context).textPrimary,
@@ -543,7 +646,8 @@ class HomeView extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             l10n.decoupledCapabilitiesDescription,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textSecondary,
                               height: 1.3,

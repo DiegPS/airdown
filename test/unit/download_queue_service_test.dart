@@ -148,6 +148,38 @@ void main() {
       },
     );
 
+    test(
+      'marks a job failed if the provider stream ends without a result',
+      () async {
+        final job = DownloadJob(
+          id: 'unexpected_end',
+          url: 'https://example.com/interrupted',
+          title: 'Interrupted',
+          preset: Preset.videoCompatibility720p,
+          outputPath: 'C:/Downloads/interrupted.mp4',
+          createdAt: DateTime.now(),
+        );
+        when(
+          () => mockExtractor.executeDownload(
+            any(),
+            ffmpegLocation: any(named: 'ffmpegLocation'),
+            onProcessStarted: any(named: 'onProcessStarted'),
+          ),
+        ).thenAnswer(
+          (_) => Stream.value(
+            job.copyWith(status: DownloadStatus.downloading, progress: 0.2),
+          ),
+        );
+
+        queueService.addJob(job);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        final result = queueService.getJob(job.id);
+        expect(result?.status, DownloadStatus.failed);
+        expect(result?.errorCode, 'downloadInterrupted');
+      },
+    );
+
     test('pausing and resuming job updates status correctly', () async {
       final job = DownloadJob(
         id: 'pause_test',
@@ -187,6 +219,53 @@ void main() {
         equals(DownloadStatus.downloading),
       );
     });
+
+    test(
+      'a paused job cannot be completed by an earlier verification callback',
+      () async {
+        final verification = Completer<MediaVerificationResult>();
+        when(() => mockFfprobe.verifyFile(any()))
+            .thenAnswer((_) => verification.future);
+        final controller = StreamController<DownloadJob>();
+        final job = DownloadJob(
+          id: 'verification_pause',
+          url: 'https://example.com/verification-pause',
+          title: 'Verification pause',
+          preset: Preset.videoCompatibility1080p,
+          outputPath: 'C:/Downloads/verification-pause.mp4',
+          createdAt: DateTime.now(),
+        );
+        when(
+          () => mockExtractor.executeDownload(
+            any(),
+            ffmpegLocation: any(named: 'ffmpegLocation'),
+            onProcessStarted: any(named: 'onProcessStarted'),
+          ),
+        ).thenAnswer((_) => controller.stream);
+
+        queueService.addJob(job);
+        controller.add(
+          job.copyWith(status: DownloadStatus.completed, progress: 1),
+        );
+        final closeFuture = controller.close();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(queueService.getJob(job.id)?.status, DownloadStatus.verifying);
+
+        await queueService.pauseJob(job.id);
+        verification.complete(
+          const MediaVerificationResult(
+            isValid: true,
+            videoCodec: 'h264',
+            audioCodec: 'aac',
+            durationSeconds: 60,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(queueService.getJob(job.id)?.status, DownloadStatus.paused);
+        await closeFuture;
+      },
+    );
 
     test('automatically triggers self-healing on OutdatedExtractorException and retries job', () async {
       final job = DownloadJob(
@@ -264,7 +343,7 @@ void main() {
         return Stream.value(
           current.copyWith(
             status: DownloadStatus.failed,
-            error: 'nsig signature failed',
+            error: 'nsig extraction failed',
           ),
         );
       });

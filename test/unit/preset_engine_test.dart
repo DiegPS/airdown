@@ -44,7 +44,19 @@ void main() {
       expect(cliArgs, contains('--audio-format'));
       expect(cliArgs, contains('mp3'));
       expect(cliArgs, contains('--audio-quality'));
-      expect(cliArgs, contains('0'));
+      expect(cliArgs, contains('320K'));
+    });
+
+    test('Original audio keeps the source extension and skips conversion', () {
+      final preset = Preset.audioBestOriginal;
+      final cliArgs = presetEngine.buildYtDlpArguments(
+        preset,
+        outputPath: r'C:\Downloads\audio.%(ext)s',
+      );
+
+      expect(preset.preserveOriginalExtension, isTrue);
+      expect(cliArgs, contains('-x'));
+      expect(cliArgs, isNot(contains('--audio-format')));
     });
 
     test('Detects required capabilities for presets', () {
@@ -133,6 +145,7 @@ void main() {
       );
 
       expect(args, contains('--split-chapters'));
+      expect(args.any((arg) => arg.startsWith('chapter:')), isTrue);
       expect(args, contains('-r'));
       expect(args, contains('10M'));
       expect(args, contains('--download-archive'));

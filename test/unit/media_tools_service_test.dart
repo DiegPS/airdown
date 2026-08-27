@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,9 +39,42 @@ class MockProcessRunner implements ProcessRunner {
     Map<String, String>? environment,
     bool includeParentEnvironment = true,
     ProcessStartMode mode = ProcessStartMode.normal,
-  }) {
-    throw UnimplementedError();
+  }) async {
+    recordedCalls.add([executable, ...arguments]);
+    for (final key in responses.keys) {
+      if (arguments.any((arg) => arg.contains(key))) {
+        return _CompletedProcess(responses[key]!);
+      }
+    }
+    return _CompletedProcess(ProcessResult(1234, 0, '{}', ''));
   }
+}
+
+class _CompletedProcess implements Process {
+  final ProcessResult result;
+  final StreamController<List<int>> _stdinController = StreamController();
+
+  _CompletedProcess(this.result);
+
+  @override
+  int get pid => result.pid;
+
+  @override
+  Future<int> get exitCode => Future.value(result.exitCode);
+
+  @override
+  Stream<List<int>> get stdout =>
+      Stream.value(utf8.encode(result.stdout.toString()));
+
+  @override
+  Stream<List<int>> get stderr =>
+      Stream.value(utf8.encode(result.stderr.toString()));
+
+  @override
+  IOSink get stdin => IOSink(_stdinController.sink);
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => true;
 }
 
 void main() {
@@ -430,6 +465,36 @@ void main() {
       final call = runner.recordedCalls.first;
       expect(call, contains('-af'));
       expect(call.any((arg) => arg.contains('silenceremove')), isTrue);
+    });
+
+    test('removeSilences cuts video and audio on the same timeline', () async {
+      const mockStderr = '''
+      [silencedetect @ 000001] silence_start: 5.0
+      [silencedetect @ 000001] silence_end: 8.0 | silence_duration: 3.0
+      ''';
+      final runner = MockProcessRunner({
+        'silencedetect': ProcessResult(1, 0, '', mockStderr),
+      });
+      final service = MediaToolsService(
+        ffmpegExecutablePath: 'ffmpeg.exe',
+        ffprobeExecutablePath: 'ffprobe.exe',
+        processRunner: runner,
+      );
+
+      await service.removeSilences(
+        inputPath: 'interview.mp4',
+        outputPath: 'interview_clean.mp4',
+        hasVideo: true,
+        durationSeconds: 30,
+      );
+
+      expect(runner.recordedCalls, hasLength(2));
+      final transcode = runner.recordedCalls.last;
+      expect(transcode, contains('-filter_complex'));
+      expect(transcode.any((arg) => arg.contains('[0:v:0]select=')), isTrue);
+      expect(transcode.any((arg) => arg.contains('[0:a:0]aselect=')), isTrue);
+      expect(transcode, contains('libx264'));
+      expect(transcode, isNot(contains('copy')));
     });
   });
 }

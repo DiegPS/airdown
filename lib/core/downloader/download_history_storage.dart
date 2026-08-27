@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/app_diagnostics.dart';
 import 'download_job.dart';
 
 class DownloadHistoryStorage {
@@ -31,7 +32,13 @@ class DownloadHistoryStorage {
               .map((entry) => DownloadJob.fromJson(entry))
               .toList();
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'history.load_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'source': p.basename(path)},
+        );
         // Continue with the backup copy.
       }
     }
@@ -62,7 +69,13 @@ class DownloadHistoryStorage {
     if (await target.exists()) await _rename(target.path, backup.path);
     try {
       await _rename(temporary.path, target.path);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'history.atomic_replace_failed',
+        level: AppDiagnosticLevel.error,
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (await backup.exists() && !await target.exists()) {
         await _rename(backup.path, target.path);
       }

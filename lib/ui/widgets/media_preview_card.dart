@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/downloader/media_info.dart';
 import '../../core/downloader/preset_engine.dart';
+import '../../core/tools/media_input_validator.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../l10n/localization_extensions.dart';
 import '../theme.dart';
@@ -77,6 +77,7 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
   bool _enableCustomFormat = false;
   String? _selectedVideoFormatId;
   String? _selectedAudioFormatId;
+  MediaInputValidationError? _validationError;
 
   @override
   void initState() {
@@ -87,13 +88,18 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
   @override
   void didUpdateWidget(covariant MediaPreviewCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.mediaInfo.id != widget.mediaInfo.id) {
+    if (oldWidget.mediaInfo.id != widget.mediaInfo.id ||
+        oldWidget.mediaInfo.url != widget.mediaInfo.url) {
       _applyGlobalDefaults();
     }
   }
 
   void _applyGlobalDefaults() {
+    _selectedPreset = Preset.videoCompatibility1080p;
+    _isVideoTab = true;
+    _showAdvancedOptions = false;
     _embedSubtitles = widget.initialEmbedSubtitles;
+    _burnSubtitles = false;
     _sponsorblockRemove = widget.initialSponsorBlock;
     _selectedSubtitleLang = switch (widget.initialSubtitleLanguages) {
       'es,en' => 'es,en.*',
@@ -104,6 +110,48 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
       _ => 'es,en.*',
     };
     _turboFragments = widget.initialConcurrentFragments;
+    _splitChapters = false;
+    _enableTimeCut = false;
+    _startTimeController.clear();
+    _endTimeController.clear();
+    _audioMultiStreams = false;
+    _selectedAudioLanguage = 'default';
+    _playlistRangeController.clear();
+    _excludeLiveStreams = false;
+    _enableCustomFormat = false;
+    _selectedVideoFormatId = null;
+    _selectedAudioFormatId = null;
+    _validationError = null;
+  }
+
+  MediaInputValidationError? _validateAdvancedOptions() {
+    if (_enableTimeCut) {
+      final rangeError = MediaInputValidator.validateRange(
+        _startTimeController.text,
+        _endTimeController.text,
+      );
+      if (rangeError != null) return rangeError;
+    }
+    if (widget.mediaInfo.isPlaylist) {
+      return MediaInputValidator.validatePlaylistRange(
+        _playlistRangeController.text,
+      );
+    }
+    return null;
+  }
+
+  String _validationMessage(
+    BuildContext context,
+    MediaInputValidationError error,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return switch (error) {
+      MediaInputValidationError.invalidTimestamp => l10n.invalidTimestamp,
+      MediaInputValidationError.endNotAfterStart => l10n.endMustFollowStart,
+      MediaInputValidationError.invalidDuration => l10n.invalidPositiveDuration,
+      MediaInputValidationError.invalidPlaylistRange =>
+        l10n.invalidPlaylistRange,
+    };
   }
 
   final List<Preset> _videoPresets = [
@@ -253,7 +301,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                       widget.mediaInfo.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).textPrimary,
@@ -275,7 +324,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                               widget.mediaInfo.uploader!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: AirDownTheme.of(context).textSecondary,
@@ -350,7 +400,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                       l10n.playlistUrlDescription(
                         widget.mediaInfo.playlistEntries?.length ?? 0,
                       ),
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: AirDownTheme.of(context).textPrimary,
@@ -368,7 +419,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                         horizontal: 12,
                         vertical: 8,
                       ),
-                      textStyle: GoogleFonts.plusJakartaSans(
+                      textStyle: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
@@ -450,7 +502,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                       children: [
                         Text(
                           l10n.presetLabel(preset),
-                          style: GoogleFonts.plusJakartaSans(
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
                             fontSize: 13,
                             fontWeight: isSelected
                                 ? FontWeight.w700
@@ -514,7 +567,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                     const SizedBox(width: 6),
                     Text(
                       l10n.advancedOptions,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).accentTeal,
@@ -544,22 +598,27 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                   // Option: Multiaudio Language Selector
                   Row(
                     children: [
-                      Checkbox(
-                        value: _audioMultiStreams,
-                        activeColor: AirDownTheme.of(context).accentTeal,
-                        checkColor: const Color(0xFF051714),
-                        onChanged: (val) =>
-                            setState(() => _audioMultiStreams = val ?? false),
+                      Semantics(
+                        label: l10n.allAudioTracks,
+                        toggled: _audioMultiStreams,
+                        child: Checkbox(
+                          value: _audioMultiStreams,
+                          activeColor: AirDownTheme.of(context).accentTeal,
+                          checkColor: const Color(0xFF051714),
+                          onChanged: (val) =>
+                              setState(() => _audioMultiStreams = val ?? false),
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: GestureDetector(
+                        child: InkWell(
                           onTap: () => setState(
                             () => _audioMultiStreams = !_audioMultiStreams,
                           ),
                           child: Text(
                             l10n.allAudioTracks,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AirDownTheme.of(context).textPrimary,
@@ -578,7 +637,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                         children: [
                           Text(
                             l10n.preferredAudioLanguage,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 11,
                               color: AirDownTheme.of(context).textSecondary,
                             ),
@@ -609,7 +669,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                                 dropdownColor: AirDownTheme.of(context)
                                     .cardDarkElevated,
                                 borderRadius: BorderRadius.circular(8),
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: AirDownTheme.of(context).textPrimary,
@@ -648,22 +709,27 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                   // Option 1: Subtitles
                   Row(
                     children: [
-                      Checkbox(
-                        value: _embedSubtitles,
-                        activeColor: AirDownTheme.of(context).accentTeal,
-                        checkColor: const Color(0xFF051714),
-                        onChanged: (val) =>
-                            setState(() => _embedSubtitles = val ?? false),
+                      Semantics(
+                        label: l10n.downloadEmbedSubtitles,
+                        toggled: _embedSubtitles,
+                        child: Checkbox(
+                          value: _embedSubtitles,
+                          activeColor: AirDownTheme.of(context).accentTeal,
+                          checkColor: const Color(0xFF051714),
+                          onChanged: (val) =>
+                              setState(() => _embedSubtitles = val ?? false),
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: GestureDetector(
+                        child: InkWell(
                           onTap: () => setState(
                             () => _embedSubtitles = !_embedSubtitles,
                           ),
                           child: Text(
                             l10n.downloadEmbedSubtitles,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textPrimary,
                             ),
@@ -697,7 +763,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                               dropdownColor: AirDownTheme.of(context)
                                   .cardDarkElevated,
                               borderRadius: BorderRadius.circular(8),
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AirDownTheme.of(context).textPrimary,
@@ -770,22 +837,28 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                   // Option 2: SponsorBlock
                   Row(
                     children: [
-                      Checkbox(
-                        value: _sponsorblockRemove,
-                        activeColor: AirDownTheme.of(context).accentTeal,
-                        checkColor: const Color(0xFF051714),
-                        onChanged: (val) =>
-                            setState(() => _sponsorblockRemove = val ?? false),
+                      Semantics(
+                        label: l10n.skipSponsors,
+                        toggled: _sponsorblockRemove,
+                        child: Checkbox(
+                          value: _sponsorblockRemove,
+                          activeColor: AirDownTheme.of(context).accentTeal,
+                          checkColor: const Color(0xFF051714),
+                          onChanged: (val) => setState(
+                            () => _sponsorblockRemove = val ?? false,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: GestureDetector(
+                        child: InkWell(
                           onTap: () => setState(
                             () => _sponsorblockRemove = !_sponsorblockRemove,
                           ),
                           child: Text(
                             l10n.skipSponsors,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textPrimary,
                             ),
@@ -798,21 +871,26 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                   // Option 3: Split Chapters
                   Row(
                     children: [
-                      Checkbox(
-                        value: _splitChapters,
-                        activeColor: AirDownTheme.of(context).accentTeal,
-                        checkColor: const Color(0xFF051714),
-                        onChanged: (val) =>
-                            setState(() => _splitChapters = val ?? false),
+                      Semantics(
+                        label: l10n.splitChapters,
+                        toggled: _splitChapters,
+                        child: Checkbox(
+                          value: _splitChapters,
+                          activeColor: AirDownTheme.of(context).accentTeal,
+                          checkColor: const Color(0xFF051714),
+                          onChanged: (val) =>
+                              setState(() => _splitChapters = val ?? false),
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: GestureDetector(
+                        child: InkWell(
                           onTap: () =>
                               setState(() => _splitChapters = !_splitChapters),
                           child: Text(
                             l10n.splitChapters,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textPrimary,
                             ),
@@ -831,21 +909,26 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Checkbox(
-                            value: _enableTimeCut,
-                            activeColor: AirDownTheme.of(context).accentTeal,
-                            checkColor: const Color(0xFF051714),
-                            onChanged: (val) =>
-                                setState(() => _enableTimeCut = val ?? false),
+                          Semantics(
+                            label: l10n.trimTimeRange,
+                            toggled: _enableTimeCut,
+                            child: Checkbox(
+                              value: _enableTimeCut,
+                              activeColor: AirDownTheme.of(context).accentTeal,
+                              checkColor: const Color(0xFF051714),
+                              onChanged: (val) =>
+                                  setState(() => _enableTimeCut = val ?? false),
+                            ),
                           ),
                           const SizedBox(width: 4),
-                          GestureDetector(
+                          InkWell(
                             onTap: () => setState(
                               () => _enableTimeCut = !_enableTimeCut,
                             ),
                             child: Text(
                               l10n.trimTimeRange,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 color: AirDownTheme.of(context).textPrimary,
                               ),
@@ -940,7 +1023,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                             const SizedBox(width: 6),
                             Text(
                               l10n.videoRange,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 color: AirDownTheme.of(context).textPrimary,
                               ),
@@ -978,17 +1062,23 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Checkbox(
-                              value: _excludeLiveStreams,
-                              activeColor: AirDownTheme.of(context).accentTeal,
-                              checkColor: const Color(0xFF051714),
-                              onChanged: (v) => setState(
-                                () => _excludeLiveStreams = v ?? false,
+                            Semantics(
+                              label: l10n.excludeLive,
+                              toggled: _excludeLiveStreams,
+                              child: Checkbox(
+                                value: _excludeLiveStreams,
+                                activeColor: AirDownTheme.of(context)
+                                    .accentTeal,
+                                checkColor: const Color(0xFF051714),
+                                onChanged: (v) => setState(
+                                  () => _excludeLiveStreams = v ?? false,
+                                ),
                               ),
                             ),
                             Text(
                               l10n.excludeLive,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
@@ -1017,7 +1107,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                           const SizedBox(width: 6),
                           Text(
                             l10n.turboAcceleration,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textPrimary,
                             ),
@@ -1041,22 +1132,27 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Checkbox(
-                          value: _enableCustomFormat,
-                          activeColor: AirDownTheme.of(context).accentTeal,
-                          checkColor: const Color(0xFF051714),
-                          onChanged: (val) => setState(
-                            () => _enableCustomFormat = val ?? false,
+                        Semantics(
+                          label: l10n.customTracks,
+                          toggled: _enableCustomFormat,
+                          child: Checkbox(
+                            value: _enableCustomFormat,
+                            activeColor: AirDownTheme.of(context).accentTeal,
+                            checkColor: const Color(0xFF051714),
+                            onChanged: (val) => setState(
+                              () => _enableCustomFormat = val ?? false,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 4),
-                        GestureDetector(
+                        InkWell(
                           onTap: () => setState(
                             () => _enableCustomFormat = !_enableCustomFormat,
                           ),
                           child: Text(
                             l10n.customTracks,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textPrimary,
                             ),
@@ -1072,6 +1168,19 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
 
           const SizedBox(height: 20),
 
+          if (_validationError != null) ...[
+            Text(
+              _validationMessage(context, _validationError!),
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AirDownTheme.of(context).accentError,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
           // Bottom Action Bar: Download Button
           Align(
             alignment: Alignment.centerRight,
@@ -1079,7 +1188,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
               icon: const Icon(Icons.download_rounded, size: 18),
               label: Text(
                 isPlaylist ? l10n.downloadThisVideo : l10n.downloadNow,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),
@@ -1091,6 +1201,14 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
                 ),
               ),
               onPressed: () {
+                final validationError = _validateAdvancedOptions();
+                if (validationError != null) {
+                  setState(() => _validationError = validationError);
+                  return;
+                }
+                if (_validationError != null) {
+                  setState(() => _validationError = null);
+                }
                 widget.onDownloadSingle(
                   _selectedPreset,
                   embedSubtitles: _embedSubtitles,
@@ -1143,7 +1261,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
           ),
           child: Text(
             label,
-            style: GoogleFonts.plusJakartaSans(
+            style: TextStyle(
+              fontFamily: 'Plus Jakarta Sans',
               fontSize: 11,
               fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
               color: isSelected
@@ -1193,7 +1312,8 @@ class _MediaPreviewCardState extends State<MediaPreviewCard> {
               const SizedBox(width: 6),
               Text(
                 label,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 12,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   color: isSelected

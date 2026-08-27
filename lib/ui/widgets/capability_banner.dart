@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/components/component_models.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -75,7 +74,8 @@ class CapabilityBanner extends StatelessWidget {
                   children: [
                     Text(
                       l10n.additionalCapabilitiesRequired,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).textPrimary,
@@ -86,7 +86,8 @@ class CapabilityBanner extends StatelessWidget {
                       l10n.capabilitiesRequiredDescription(
                         _getComponentsSummary(l10n),
                       ),
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         color: AirDownTheme.of(context).textSecondary,
                         height: 1.3,
@@ -116,7 +117,8 @@ class CapabilityBanner extends StatelessWidget {
               l10n.installingCapabilities(
                 (installProgress * 100).toStringAsFixed(0),
               ),
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 11,
                 color: AirDownTheme.of(context).accentTeal,
                 fontWeight: FontWeight.bold,
@@ -131,7 +133,8 @@ class CapabilityBanner extends StatelessWidget {
                   onPressed: onDismiss,
                   child: Text(
                     l10n.cancel,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       color: AirDownTheme.of(context).textSecondary,
                       fontSize: 12,
                     ),
@@ -152,7 +155,8 @@ class CapabilityBanner extends StatelessWidget {
                       horizontal: 16,
                       vertical: 10,
                     ),
-                    textStyle: GoogleFonts.plusJakartaSans(
+                    textStyle: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontWeight: FontWeight.bold,
                       fontSize: 12,
                     ),

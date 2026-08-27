@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 
 import 'component_manager.dart';
 import 'component_models.dart';
+import 'resumable_download.dart';
+import '../diagnostics/app_diagnostics.dart';
 
 class ComponentReleaseInfo {
   final String sourceReleaseTag;
@@ -40,6 +42,7 @@ class ComponentDownloader {
   final http.Client httpClient;
   final bool _ownsHttpClient;
   final Map<ComponentType, _CachedRelease> _cache = {};
+  bool _closed = false;
   static final Map<ComponentType, Future<void>> _downloadTails = {};
 
   ComponentDownloader({required this.componentManager, http.Client? httpClient})
@@ -111,7 +114,18 @@ class ComponentDownloader {
       return cached.release;
     }
     if (type == ComponentType.ffmpeg) {
-      final release = await _fetchFfmpegStableRelease();
+      ComponentReleaseInfo release;
+      try {
+        release = await _fetchFfmpegStableRelease();
+      } catch (error, stackTrace) {
+        if (_closed) rethrow;
+        AppDiagnostics.record(
+          'components.ffmpeg_metadata_fallback',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        release = await _fetchFfmpegMirror();
+      }
       _cache[type] = _CachedRelease(release, DateTime.now());
       return release;
     }
@@ -247,6 +261,103 @@ class ComponentDownloader {
     return null;
   }
 
+  Future<ComponentReleaseInfo> _fetchFfmpegMirror({String? version}) async {
+    final endpoint = version == null ? 'latest' : 'tags/$version';
+    final response = await httpClient
+        .get(
+          Uri.parse(
+            'https://api.github.com/repos/GyanD/codexffmpeg/releases/$endpoint',
+          ),
+          headers: _githubHeaders,
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw HttpException('FFmpeg mirror metadata HTTP ${response.statusCode}');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final tag = json['tag_name']?.toString() ?? '';
+    if (!RegExp(r'^\d+\.\d+(?:\.\d+)?$').hasMatch(tag) ||
+        json['prerelease'] == true ||
+        json['draft'] == true ||
+        (version != null && tag != version)) {
+      throw const FormatException(
+        'FFmpeg mirror is not the requested stable release',
+      );
+    }
+    final assets = (json['assets'] as List).cast<Map<String, dynamic>>();
+    final asset = assets.firstWhere(
+      (asset) => asset['name'] == 'ffmpeg-$tag-essentials_build.zip',
+    );
+    final digest = asset['digest']?.toString() ?? '';
+    if (!RegExp(r'^sha256:[a-fA-F0-9]{64}$').hasMatch(digest)) {
+      throw const FormatException('FFmpeg mirror has no verifiable SHA-256');
+    }
+    return ComponentReleaseInfo(
+      sourceReleaseTag: tag,
+      releaseChannel: 'stable',
+      assetName: asset['name'] as String,
+      downloadUrl: asset['browser_download_url'] as String,
+      sha256: digest.substring(7).toLowerCase(),
+      sizeBytes: (asset['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<void> _downloadFfmpeg(
+    ComponentReleaseInfo release,
+    void Function(double, int, int)? onProgress,
+  ) async {
+    final directory = Directory(
+      p.join(componentManager.basePath, '.downloads'),
+    );
+    await directory.create(recursive: true);
+    final file = File(p.join(directory.path, 'ffmpeg-${release.sha256}.part'));
+    await ResumableDownload(httpClient).download(
+      file: file,
+      url: release.downloadUrl,
+      expectedSha256: release.sha256,
+      isCancelled: () => _closed,
+      resolveMirror: () async {
+        final mirror = await _fetchFfmpegMirror(
+          version: release.sourceReleaseTag,
+        );
+        if (mirror.sha256 != release.sha256) {
+          throw const FormatException(
+            'FFmpeg mirror checksum differs from the source',
+          );
+        }
+        return mirror.downloadUrl;
+      },
+      onProgress: onProgress,
+    );
+    if (_closed) throw StateError('Component download closed');
+    await componentManager.installDownloadedFile(
+      type: ComponentType.ffmpeg,
+      downloadFile: file,
+      isArchive: true,
+      expectedSha256: release.sha256,
+      sourceReleaseTag: release.sourceReleaseTag,
+      releaseChannel: release.releaseChannel,
+      assetName: release.assetName,
+    );
+    // Retain complete/partial downloads on network or installation failure.
+    // Only remove our hash-keyed FFmpeg cache after a successful installation.
+    try {
+      await for (final entry in directory.list()) {
+        if (entry is File &&
+            RegExp(r'^ffmpeg-[a-f0-9]{64}\.part$')
+                .hasMatch(p.basename(entry.path))) {
+          await entry.delete();
+        }
+      }
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.download_cleanup_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   Future<void> downloadAndInstall({
     required ComponentType type,
     void Function(double progress, int downloaded, int total)? onProgress,
@@ -282,6 +393,10 @@ class ComponentDownloader {
     }
 
     final release = await fetchLatestRelease(type, forceRefresh: true);
+    if (type == ComponentType.ffmpeg) {
+      await _downloadFfmpeg(release, onProgress);
+      return;
+    }
     final tempDirectory = Directory(
       p.join(componentManager.basePath, '.downloads'),
     );
@@ -344,6 +459,7 @@ class ComponentDownloader {
   });
 
   void close() {
+    _closed = true;
     if (_ownsHttpClient) httpClient.close();
   }
 }

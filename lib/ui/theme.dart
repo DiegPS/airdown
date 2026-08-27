@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 @immutable
 class AirDownPalette {
@@ -66,7 +65,7 @@ class AirDownTheme {
     accentSuccess: Color(0xFF2EA043),
     textPrimary: Color(0xFFF0F6FC),
     textSecondary: Color(0xFF8B949E),
-    textMuted: Color(0xFF586069),
+    textMuted: Color(0xFF7D8590),
   );
 
   static const lightPalette = AirDownPalette(
@@ -78,7 +77,7 @@ class AirDownTheme {
     borderSubtle: Color(0xFFDCE4E9),
     borderMedium: Color(0xFFC4D0D8),
     borderHighlight: Color(0xFF9DADB8),
-    accentTeal: Color(0xFF008F7A),
+    accentTeal: Color(0xFF007A68),
     accentTealDark: Color(0xFF006D5D),
     accentTealSubtle: Color(0x1F008F7A),
     accentBlue: Color(0xFF1769C2),
@@ -88,7 +87,7 @@ class AirDownTheme {
     accentSuccess: Color(0xFF208237),
     textPrimary: Color(0xFF17212B),
     textSecondary: Color(0xFF526170),
-    textMuted: Color(0xFF74818D),
+    textMuted: Color(0xFF687887),
   );
 
   static AirDownPalette of(BuildContext context) {
@@ -104,7 +103,8 @@ class AirDownTheme {
     Color? color,
     double? letterSpacing,
   }) {
-    return GoogleFonts.jetBrainsMono(
+    return TextStyle(
+      fontFamily: 'JetBrains Mono',
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color ?? of(context).textPrimary,
@@ -125,8 +125,8 @@ class AirDownTheme {
     final baseTheme = brightness == Brightness.dark
         ? ThemeData.dark()
         : ThemeData.light();
-    final baseTextTheme = GoogleFonts.plusJakartaSansTextTheme(
-      baseTheme.textTheme,
+    final baseTextTheme = baseTheme.textTheme.apply(
+      fontFamily: 'Plus Jakarta Sans',
     );
     final colorScheme = ColorScheme.fromSeed(
       seedColor: palette.accentTeal,
@@ -141,6 +141,9 @@ class AirDownTheme {
       useMaterial3: true,
       brightness: brightness,
       scaffoldBackgroundColor: palette.bgObsidian,
+      focusColor: palette.accentTeal.withAlpha(30),
+      hoverColor: palette.cardHover,
+      highlightColor: Colors.transparent,
       colorScheme: colorScheme.copyWith(
         onPrimary: brightness == Brightness.dark
             ? const Color(0xFF051714)
@@ -149,55 +152,68 @@ class AirDownTheme {
       ),
       dividerColor: palette.borderSubtle,
       textTheme: baseTextTheme.copyWith(
-        displayLarge: GoogleFonts.plusJakartaSans(
+        displayLarge: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w800,
         ),
-        displayMedium: GoogleFonts.plusJakartaSans(
+        displayMedium: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w800,
         ),
-        displaySmall: GoogleFonts.plusJakartaSans(
+        displaySmall: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
-        headlineLarge: GoogleFonts.plusJakartaSans(
+        headlineLarge: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
-        headlineMedium: GoogleFonts.plusJakartaSans(
+        headlineMedium: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
-        headlineSmall: GoogleFonts.plusJakartaSans(
+        headlineSmall: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
-        titleLarge: GoogleFonts.plusJakartaSans(
+        titleLarge: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
-        titleMedium: GoogleFonts.plusJakartaSans(
+        titleMedium: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w600,
         ),
-        titleSmall: GoogleFonts.plusJakartaSans(
+        titleSmall: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w600,
         ),
-        bodyLarge: GoogleFonts.plusJakartaSans(
+        bodyLarge: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w400,
         ),
-        bodyMedium: GoogleFonts.plusJakartaSans(
+        bodyMedium: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textSecondary,
           fontWeight: FontWeight.w400,
         ),
-        bodySmall: GoogleFonts.plusJakartaSans(
+        bodySmall: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textMuted,
           fontWeight: FontWeight.w400,
         ),
-        labelLarge: GoogleFonts.plusJakartaSans(
+        labelLarge: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textPrimary,
           fontWeight: FontWeight.w600,
         ),
@@ -225,7 +241,8 @@ class AirDownTheme {
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: palette.accentTeal, width: 1.5),
         ),
-        hintStyle: GoogleFonts.plusJakartaSans(
+        hintStyle: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           color: palette.textMuted,
           fontSize: 13,
         ),
@@ -237,11 +254,13 @@ class AirDownTheme {
               ? const Color(0xFF051714)
               : Colors.white,
           elevation: 0,
+          minimumSize: const Size(0, 40),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: GoogleFonts.plusJakartaSans(
+          textStyle: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
             fontWeight: FontWeight.w700,
             fontSize: 13,
           ),
@@ -250,15 +269,45 @@ class AirDownTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.textPrimary,
+          minimumSize: const Size(0, 40),
           side: BorderSide(color: palette.borderMedium),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: GoogleFonts.plusJakartaSans(
+          textStyle: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
             fontWeight: FontWeight.w600,
             fontSize: 13,
           ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+          foregroundColor: WidgetStatePropertyAll(palette.textSecondary),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.hovered)) {
+              return palette.accentTeal.withAlpha(22);
+            }
+            return null;
+          }),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size.square(40)),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.hovered)) {
+              return palette.accentTeal.withAlpha(22);
+            }
+            return null;
+          }),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -269,7 +318,8 @@ class AirDownTheme {
         ),
       ),
       dropdownMenuTheme: DropdownMenuThemeData(
-        textStyle: GoogleFonts.plusJakartaSans(
+        textStyle: TextStyle(
+          fontFamily: 'Plus Jakarta Sans',
           fontSize: 12,
           fontWeight: FontWeight.w500,
           color: palette.textPrimary,

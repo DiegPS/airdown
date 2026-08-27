@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:window_manager/window_manager.dart';
+
+import '../../core/diagnostics/app_diagnostics.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../theme.dart';
@@ -39,7 +40,12 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
         windowManager.addListener(this);
         _updateMaximizedState();
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'window.title_bar_initialization_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       _isDesktop = false;
     }
   }
@@ -61,7 +67,13 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
           _isMaximized = maximized;
         });
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'window.maximized_state_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   @override
@@ -107,7 +119,8 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
           const SizedBox(width: 8),
           Text(
             widget.title,
-            style: GoogleFonts.plusJakartaSans(
+            style: TextStyle(
+              fontFamily: 'Plus Jakarta Sans',
               fontSize: 13,
               fontWeight: FontWeight.w800,
               color: AirDownTheme.of(context).textPrimary,
@@ -195,17 +208,30 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
+        cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _isHovered = true),
         onExit: (_) => setState(() => _isHovered = false),
-        child: GestureDetector(
-          onTap: widget.onPressed,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
+        child: Semantics(
+          button: true,
+          label: widget.tooltip,
+          child: SizedBox(
             width: 44,
             height: 38,
-            color: bg,
-            alignment: Alignment.center,
-            child: Icon(widget.icon, size: widget.iconSize, color: iconColor),
+            child: InkWell(
+              onTap: widget.onPressed,
+              focusColor: AirDownTheme.of(context).cardHover,
+              hoverColor: Colors.transparent,
+              child: ColoredBox(
+                color: bg,
+                child: Center(
+                  child: Icon(
+                    widget.icon,
+                    size: widget.iconSize,
+                    color: iconColor,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

@@ -102,6 +102,45 @@ void main() {
       expect(retryCalled, isTrue);
     });
 
+    testWidgets('localizes coded download failures in English', (tester) async {
+      final job = DownloadJob(
+        id: 'localized_error',
+        url: 'https://youtube.com/watch?v=private',
+        title: 'Private video',
+        status: DownloadStatus.failed,
+        error: 'Este video es privado',
+        errorCode: 'privateVideo',
+        preset: Preset.videoCompatibility1080p,
+        outputPath: 'C:/Downloads/video.mp4',
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: testLocalizationsDelegates,
+          supportedLocales: testSupportedLocales,
+          home: Scaffold(
+            body: JobTile(
+              job: job,
+              onPause: () {},
+              onResume: () {},
+              onCancel: () {},
+              onRetry: () {},
+              onRemove: () {},
+              onOpenFolder: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.text('Error: This video is private or requires special access.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Este video'), findsNothing);
+    });
+
     testWidgets(
       'shows open in tools button and folder button when job completed',
       (tester) async {

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/components/component_models.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -114,7 +113,8 @@ class ComponentCard extends StatelessWidget {
                             },
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AirDownTheme.of(context).textPrimary,
@@ -173,7 +173,8 @@ class ComponentCard extends StatelessWidget {
                                           ? l10n.updateRequired
                                           : l10n.installed)
                                     : l10n.notInstalled,
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: isOutdated
@@ -199,7 +200,8 @@ class ComponentCard extends StatelessWidget {
                         ComponentType.deno =>
                           l10n.webCompatibilityEngineDescription,
                       },
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         color: AirDownTheme.of(context).textSecondary,
                         height: 1.3,
@@ -278,7 +280,8 @@ class ComponentCard extends StatelessWidget {
                             const SizedBox(width: 4),
                             Text(
                               l10n.sizeLabel(component.sizeEstimateMb),
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textMuted,
                               ),
@@ -331,7 +334,8 @@ class ComponentCard extends StatelessWidget {
               l10n.downloadingComponent(
                 (downloadProgress * 100).toStringAsFixed(0),
               ),
-              style: GoogleFonts.plusJakartaSans(
+              style: TextStyle(
+                fontFamily: 'Plus Jakarta Sans',
                 fontSize: 11,
                 color: AirDownTheme.of(context).accentTeal,
                 fontWeight: FontWeight.bold,
@@ -373,7 +377,8 @@ class ComponentCard extends StatelessWidget {
                                   horizontal: 14,
                                   vertical: 8,
                                 ),
-                                textStyle: GoogleFonts.plusJakartaSans(
+                                textStyle: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),

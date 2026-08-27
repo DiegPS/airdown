@@ -124,7 +124,7 @@ void main() {
           fileSizeBytes: 2400000000,
           durationSeconds: 3600,
           containerFormat: 'matroska,webm',
-          videoCodec: 'hevc',
+          videoCodec: 'h264',
           videoResolution: '1920x1080',
           fps: 60,
           videoBitrateKbps: 5000,
@@ -132,7 +132,7 @@ void main() {
           audioSampleRate: 48000,
           audioChannels: 2,
           audioTracks: ['Spanish', 'English'],
-          subtitleTracks: ['Spanish'],
+          subtitleTracks: ['mov_text (Spanish)'],
         );
 
         final runner = MockProcessRunner({});
@@ -167,7 +167,7 @@ void main() {
         expect(find.text('stream.mkv'), findsOneWidget);
         expect(find.text('Cambiar Archivo'), findsOneWidget);
         expect(find.textContaining('1920x1080 @ 60 FPS'), findsOneWidget);
-        expect(find.textContaining('hevc'), findsOneWidget);
+        expect(find.textContaining('h264'), findsOneWidget);
 
         // Verify Smart Recommendations
         expect(find.text('Recomendaciones para este archivo'), findsOneWidget);

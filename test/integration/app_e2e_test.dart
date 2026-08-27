@@ -11,6 +11,7 @@ import 'package:airdown/core/downloader/download_queue_service.dart';
 import 'package:airdown/core/downloader/extractor_provider.dart';
 import 'package:airdown/core/downloader/media_info.dart';
 import 'package:airdown/main.dart';
+import 'package:airdown/ui/app.dart';
 
 class MockComponentManager extends Mock implements ComponentManager {}
 
@@ -180,4 +181,51 @@ void main() {
       await jobStreamController.close();
     },
   );
+
+  testWidgets('close guard includes an active link inspection', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+    final inspection = Completer<MediaInfo>();
+    when(() => mockExtractor.fetchMediaInfo('https://example.com/pending'))
+        .thenAnswer((_) => inspection.future);
+
+    await tester.pumpWidget(
+      AirDownApp(
+        componentManager: mockComponentManager,
+        extractorProvider: mockExtractor,
+        queueService: realQueueService,
+        initialDownloadDir: 'C:/Downloads',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      'https://example.com/pending',
+    );
+    await tester.tap(find.text('Inspeccionar'));
+    await tester.pump();
+
+    final dynamic rootState = tester.state(find.byType(AirDownAppRoot));
+    rootState.requestCloseForTesting();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Hay operaciones activas'), findsOneWidget);
+    expect(find.textContaining('inspección de enlace'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Cancelar'),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    inspection.complete(
+      const MediaInfo(
+        id: 'pending',
+        title: 'Pending',
+        url: 'https://example.com/pending',
+      ),
+    );
+    await tester.pumpAndSettle();
+  });
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,7 +6,9 @@ import 'package:path/path.dart' as p;
 
 import '../core/components/component_manager.dart';
 import '../core/components/component_models.dart';
+import '../core/diagnostics/app_diagnostics.dart';
 import '../core/downloader/download_job.dart';
+import '../core/downloader/download_output_namer.dart';
 import '../core/downloader/download_queue_service.dart';
 import '../core/downloader/extractor_provider.dart';
 import '../core/downloader/media_info.dart';
@@ -19,6 +20,8 @@ class CapabilityPromptData extends Equatable {
   final Preset preset;
   final String outputDir;
   final List<PlaylistEntry>? playlistEntries;
+  final bool embedMetadata;
+  final bool embedThumbnail;
   final bool embedSubtitles;
   final bool burnSubtitles;
   final String? subtitleLanguages;
@@ -42,6 +45,8 @@ class CapabilityPromptData extends Equatable {
     required this.preset,
     required this.outputDir,
     this.playlistEntries,
+    this.embedMetadata = true,
+    this.embedThumbnail = true,
     this.embedSubtitles = false,
     this.burnSubtitles = false,
     this.subtitleLanguages,
@@ -67,6 +72,8 @@ class CapabilityPromptData extends Equatable {
     preset,
     outputDir,
     playlistEntries,
+    embedMetadata,
+    embedThumbnail,
     embedSubtitles,
     burnSubtitles,
     subtitleLanguages,
@@ -104,6 +111,7 @@ class DownloadState extends Equatable {
   final MediaInfo? inspectedMedia;
   final bool isInspecting;
   final String? inspectError;
+  final String? inspectErrorCode;
   final CapabilityPromptData? pendingCapabilityPrompt;
   final InspectionCapabilityPrompt? pendingInspectionPrompt;
   final int historySaveFailureCount;
@@ -113,6 +121,7 @@ class DownloadState extends Equatable {
     this.inspectedMedia,
     this.isInspecting = false,
     this.inspectError,
+    this.inspectErrorCode,
     this.pendingCapabilityPrompt,
     this.pendingInspectionPrompt,
     this.historySaveFailureCount = 0,
@@ -134,6 +143,7 @@ class DownloadState extends Equatable {
     MediaInfo? inspectedMedia,
     bool? isInspecting,
     String? inspectError,
+    String? inspectErrorCode,
     CapabilityPromptData? pendingCapabilityPrompt,
     InspectionCapabilityPrompt? pendingInspectionPrompt,
     int? historySaveFailureCount,
@@ -151,6 +161,9 @@ class DownloadState extends Equatable {
       inspectError: clearInspectError
           ? null
           : (inspectError ?? this.inspectError),
+      inspectErrorCode: clearInspectError
+          ? null
+          : (inspectErrorCode ?? this.inspectErrorCode),
       pendingCapabilityPrompt: clearCapabilityPrompt
           ? null
           : (pendingCapabilityPrompt ?? this.pendingCapabilityPrompt),
@@ -168,6 +181,7 @@ class DownloadState extends Equatable {
     inspectedMedia,
     isInspecting,
     inspectError,
+    inspectErrorCode,
     pendingCapabilityPrompt,
     pendingInspectionPrompt,
     historySaveFailureCount,
@@ -179,16 +193,19 @@ class DownloadCubit extends Cubit<DownloadState> {
   final ComponentManager componentManager;
   final DownloadQueueService queueService;
   final PresetEngine presetEngine;
+  final DownloadOutputNamer outputNamer;
 
   StreamSubscription<List<DownloadJob>>? _jobsSubscription;
   StreamSubscription<Object>? _persistenceErrorsSubscription;
   int _inspectionGeneration = 0;
+  bool _enqueueRequestInProgress = false;
 
   DownloadCubit({
     required this.extractorProvider,
     required this.componentManager,
     required this.queueService,
     this.presetEngine = const PresetEngine(),
+    this.outputNamer = const DownloadOutputNamer(),
   }) : super(DownloadState(jobs: queueService.jobs)) {
     _jobsSubscription = queueService.jobsStream.listen((updatedJobs) {
       emit(state.copyWith(jobs: updatedJobs));
@@ -237,16 +254,22 @@ class DownloadCubit extends Cubit<DownloadState> {
       final info = await extractorProvider.fetchMediaInfo(cleanUrl);
       if (generation != _inspectionGeneration || isClosed) return;
       emit(state.copyWith(inspectedMedia: info, isInspecting: false));
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (generation != _inspectionGeneration || isClosed) return;
       if (e is InspectionCancelledException) {
         emit(state.copyWith(isInspecting: false, clearInspectError: true));
         return;
       }
+      AppDiagnostics.record(
+        'downloads.inspection_failed',
+        level: AppDiagnosticLevel.error,
+        error: e,
+        stackTrace: stackTrace,
+      );
       emit(
         state.copyWith(
           isInspecting: false,
-          inspectError: e.toString().replaceFirst(RegExp(r'^[^:]+:\s*'), ''),
+          inspectErrorCode: 'inspectionFailed',
         ),
       );
     }
@@ -273,7 +296,7 @@ class DownloadCubit extends Cubit<DownloadState> {
             url: prompt.url,
             missingComponents: missing,
           ),
-          inspectError: 'No se pudo instalar el motor necesario para inspeccionar el enlace.',
+          inspectErrorCode: 'engineInstallFailed',
         ),
       );
       return;
@@ -294,6 +317,8 @@ class DownloadCubit extends Cubit<DownloadState> {
     required MediaInfo mediaInfo,
     required Preset preset,
     required String outputDir,
+    bool embedMetadata = true,
+    bool embedThumbnail = true,
     bool embedSubtitles = false,
     bool burnSubtitles = false,
     String? subtitleLanguages,
@@ -311,67 +336,77 @@ class DownloadCubit extends Cubit<DownloadState> {
     String? playlistItems,
     String? matchFilters,
   }) async {
-    final requiredCaps = presetEngine.getRequiredCapabilities(
-      preset,
-      embedSubtitles: embedSubtitles || burnSubtitles,
-      sponsorblockRemove: sponsorblockRemove,
-    );
-    final missing = await componentManager.checkMissingRequirements(
-      requiredCaps,
-    );
-
-    if (missing.isNotEmpty) {
-      emit(
-        state.copyWith(
-          pendingCapabilityPrompt: CapabilityPromptData(
-            missingComponents: missing,
-            mediaInfo: mediaInfo,
-            preset: preset,
-            outputDir: outputDir,
-            embedSubtitles: embedSubtitles,
-            burnSubtitles: burnSubtitles,
-            subtitleLanguages: subtitleLanguages,
-            sponsorblockRemove: sponsorblockRemove,
-            downloadSection: downloadSection,
-            concurrentFragments: concurrentFragments,
-            browserCookies: browserCookies,
-            splitChapters: splitChapters,
-            rateLimit: rateLimit,
-            downloadArchive: downloadArchive,
-            concatPlaylist: concatPlaylist,
-            customFormatSelector: customFormatSelector,
-            audioMultiStreams: audioMultiStreams,
-            selectedAudioLanguage: selectedAudioLanguage,
-            playlistItems: playlistItems,
-            matchFilters: matchFilters,
-          ),
-        ),
+    if (_enqueueRequestInProgress) return false;
+    _enqueueRequestInProgress = true;
+    try {
+      final requiredCaps = presetEngine.getRequiredCapabilities(
+        preset,
+        embedSubtitles: embedSubtitles || burnSubtitles,
+        sponsorblockRemove: sponsorblockRemove,
       );
-      return false;
-    }
+      final missing = await componentManager.checkMissingRequirements(
+        requiredCaps,
+      );
 
-    _enqueueSingleJob(
-      mediaInfo,
-      preset,
-      outputDir,
-      embedSubtitles: embedSubtitles,
-      burnSubtitles: burnSubtitles,
-      subtitleLanguages: subtitleLanguages,
-      sponsorblockRemove: sponsorblockRemove,
-      downloadSection: downloadSection,
-      concurrentFragments: concurrentFragments,
-      browserCookies: browserCookies,
-      splitChapters: splitChapters,
-      rateLimit: rateLimit,
-      downloadArchive: downloadArchive,
-      concatPlaylist: concatPlaylist,
-      customFormatSelector: customFormatSelector,
-      audioMultiStreams: audioMultiStreams,
-      selectedAudioLanguage: selectedAudioLanguage,
-      playlistItems: playlistItems,
-      matchFilters: matchFilters,
-    );
-    return true;
+      if (missing.isNotEmpty) {
+        emit(
+          state.copyWith(
+            pendingCapabilityPrompt: CapabilityPromptData(
+              missingComponents: missing,
+              mediaInfo: mediaInfo,
+              preset: preset,
+              outputDir: outputDir,
+              embedMetadata: embedMetadata,
+              embedThumbnail: embedThumbnail,
+              embedSubtitles: embedSubtitles,
+              burnSubtitles: burnSubtitles,
+              subtitleLanguages: subtitleLanguages,
+              sponsorblockRemove: sponsorblockRemove,
+              downloadSection: downloadSection,
+              concurrentFragments: concurrentFragments,
+              browserCookies: browserCookies,
+              splitChapters: splitChapters,
+              rateLimit: rateLimit,
+              downloadArchive: downloadArchive,
+              concatPlaylist: concatPlaylist,
+              customFormatSelector: customFormatSelector,
+              audioMultiStreams: audioMultiStreams,
+              selectedAudioLanguage: selectedAudioLanguage,
+              playlistItems: playlistItems,
+              matchFilters: matchFilters,
+            ),
+          ),
+        );
+        return false;
+      }
+
+      _enqueueSingleJob(
+        mediaInfo,
+        preset,
+        outputDir,
+        embedMetadata: embedMetadata,
+        embedThumbnail: embedThumbnail,
+        embedSubtitles: embedSubtitles,
+        burnSubtitles: burnSubtitles,
+        subtitleLanguages: subtitleLanguages,
+        sponsorblockRemove: sponsorblockRemove,
+        downloadSection: downloadSection,
+        concurrentFragments: concurrentFragments,
+        browserCookies: browserCookies,
+        splitChapters: splitChapters,
+        rateLimit: rateLimit,
+        downloadArchive: downloadArchive,
+        concatPlaylist: concatPlaylist,
+        customFormatSelector: customFormatSelector,
+        audioMultiStreams: audioMultiStreams,
+        selectedAudioLanguage: selectedAudioLanguage,
+        playlistItems: playlistItems,
+        matchFilters: matchFilters,
+      );
+      return true;
+    } finally {
+      _enqueueRequestInProgress = false;
+    }
   }
 
   Future<bool> requestPlaylistDownload({
@@ -394,85 +429,91 @@ class DownloadCubit extends Cubit<DownloadState> {
     String? playlistItems,
     String? matchFilters,
   }) async {
-    final requiredCaps = presetEngine.getRequiredCapabilities(
-      preset,
-      embedSubtitles: embedSubtitles || burnSubtitles,
-      sponsorblockRemove: sponsorblockRemove,
-    );
-    final missing = await componentManager.checkMissingRequirements(
-      requiredCaps,
-    );
+    if (_enqueueRequestInProgress) return false;
+    _enqueueRequestInProgress = true;
+    try {
+      final requiredCaps = presetEngine.getRequiredCapabilities(
+        preset,
+        embedSubtitles: embedSubtitles || burnSubtitles,
+        sponsorblockRemove: sponsorblockRemove,
+      );
+      final missing = await componentManager.checkMissingRequirements(
+        requiredCaps,
+      );
 
-    if (missing.isNotEmpty) {
-      emit(
-        state.copyWith(
-          pendingCapabilityPrompt: CapabilityPromptData(
-            missingComponents: missing,
-            mediaInfo: mediaInfo,
-            preset: preset,
-            outputDir: outputDir,
-            playlistEntries: selectedEntries,
-            embedSubtitles: embedSubtitles,
-            burnSubtitles: burnSubtitles,
-            subtitleLanguages: subtitleLanguages,
-            sponsorblockRemove: sponsorblockRemove,
-            concurrentFragments: concurrentFragments,
-            browserCookies: browserCookies,
-            rateLimit: rateLimit,
-            downloadArchive: downloadArchive,
-            concatPlaylist: concatPlaylist,
-            customFormatSelector: customFormatSelector,
-            audioMultiStreams: audioMultiStreams,
-            selectedAudioLanguage: selectedAudioLanguage,
-            playlistItems: playlistItems,
-            matchFilters: matchFilters,
+      if (missing.isNotEmpty) {
+        emit(
+          state.copyWith(
+            pendingCapabilityPrompt: CapabilityPromptData(
+              missingComponents: missing,
+              mediaInfo: mediaInfo,
+              preset: preset,
+              outputDir: outputDir,
+              playlistEntries: selectedEntries,
+              embedSubtitles: embedSubtitles,
+              burnSubtitles: burnSubtitles,
+              subtitleLanguages: subtitleLanguages,
+              sponsorblockRemove: sponsorblockRemove,
+              concurrentFragments: concurrentFragments,
+              browserCookies: browserCookies,
+              rateLimit: rateLimit,
+              downloadArchive: downloadArchive,
+              concatPlaylist: concatPlaylist,
+              customFormatSelector: customFormatSelector,
+              audioMultiStreams: audioMultiStreams,
+              selectedAudioLanguage: selectedAudioLanguage,
+              playlistItems: playlistItems,
+              matchFilters: matchFilters,
+            ),
           ),
-        ),
-      );
-      return false;
-    }
+        );
+        return false;
+      }
 
-    if (concatPlaylist) {
-      _enqueueConcatenatedPlaylistJob(
-        mediaInfo,
-        selectedEntries,
-        preset,
-        outputDir,
-        embedSubtitles: embedSubtitles,
-        burnSubtitles: burnSubtitles,
-        subtitleLanguages: subtitleLanguages,
-        sponsorblockRemove: sponsorblockRemove,
-        concurrentFragments: concurrentFragments,
-        browserCookies: browserCookies,
-        rateLimit: rateLimit,
-        downloadArchive: downloadArchive,
-        customFormatSelector: customFormatSelector,
-        audioMultiStreams: audioMultiStreams,
-        selectedAudioLanguage: selectedAudioLanguage,
-        matchFilters: matchFilters,
-      );
-    } else {
-      _enqueuePlaylistJobs(
-        mediaInfo,
-        selectedEntries,
-        preset,
-        outputDir,
-        embedSubtitles: embedSubtitles,
-        burnSubtitles: burnSubtitles,
-        subtitleLanguages: subtitleLanguages,
-        sponsorblockRemove: sponsorblockRemove,
-        concurrentFragments: concurrentFragments,
-        browserCookies: browserCookies,
-        rateLimit: rateLimit,
-        downloadArchive: downloadArchive,
-        customFormatSelector: customFormatSelector,
-        audioMultiStreams: audioMultiStreams,
-        selectedAudioLanguage: selectedAudioLanguage,
-        playlistItems: playlistItems,
-        matchFilters: matchFilters,
-      );
+      if (concatPlaylist) {
+        _enqueueConcatenatedPlaylistJob(
+          mediaInfo,
+          selectedEntries,
+          preset,
+          outputDir,
+          embedSubtitles: embedSubtitles,
+          burnSubtitles: burnSubtitles,
+          subtitleLanguages: subtitleLanguages,
+          sponsorblockRemove: sponsorblockRemove,
+          concurrentFragments: concurrentFragments,
+          browserCookies: browserCookies,
+          rateLimit: rateLimit,
+          downloadArchive: downloadArchive,
+          customFormatSelector: customFormatSelector,
+          audioMultiStreams: audioMultiStreams,
+          selectedAudioLanguage: selectedAudioLanguage,
+          matchFilters: matchFilters,
+        );
+      } else {
+        _enqueuePlaylistJobs(
+          mediaInfo,
+          selectedEntries,
+          preset,
+          outputDir,
+          embedSubtitles: embedSubtitles,
+          burnSubtitles: burnSubtitles,
+          subtitleLanguages: subtitleLanguages,
+          sponsorblockRemove: sponsorblockRemove,
+          concurrentFragments: concurrentFragments,
+          browserCookies: browserCookies,
+          rateLimit: rateLimit,
+          downloadArchive: downloadArchive,
+          customFormatSelector: customFormatSelector,
+          audioMultiStreams: audioMultiStreams,
+          selectedAudioLanguage: selectedAudioLanguage,
+          playlistItems: playlistItems,
+          matchFilters: matchFilters,
+        );
+      }
+      return true;
+    } finally {
+      _enqueueRequestInProgress = false;
     }
-    return true;
   }
 
   void proceedAfterCapabilityInstall() {
@@ -527,6 +568,8 @@ class DownloadCubit extends Cubit<DownloadState> {
         prompt.mediaInfo,
         prompt.preset,
         prompt.outputDir,
+        embedMetadata: prompt.embedMetadata,
+        embedThumbnail: prompt.embedThumbnail,
         embedSubtitles: prompt.embedSubtitles,
         burnSubtitles: prompt.burnSubtitles,
         subtitleLanguages: prompt.subtitleLanguages,
@@ -564,6 +607,8 @@ class DownloadCubit extends Cubit<DownloadState> {
     MediaInfo mediaInfo,
     Preset preset,
     String outputDir, {
+    bool embedMetadata = true,
+    bool embedThumbnail = true,
     bool embedSubtitles = false,
     bool burnSubtitles = false,
     String? subtitleLanguages,
@@ -581,13 +626,16 @@ class DownloadCubit extends Cubit<DownloadState> {
     String? playlistItems,
     String? matchFilters,
   }) {
-    final sanitizedTitle = _sanitizeFileName(mediaInfo.title);
-    final ext = audioMultiStreams ? 'mkv' : preset.containerExtension;
-    final fileName = '$sanitizedTitle.$ext';
-    final outPath = _nextAvailableOutputPath(p.join(outputDir, fileName));
+    final sanitizedTitle = outputNamer.sanitizeFileName(mediaInfo.title);
+    final outPath = _buildOutputPath(
+      outputDir,
+      sanitizedTitle,
+      preset,
+      audioMultiStreams: audioMultiStreams,
+    );
 
     final job = DownloadJob(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: DownloadJobId.create(),
       url: mediaInfo.url,
       title: mediaInfo.title,
       thumbnailUrl: mediaInfo.thumbnail,
@@ -596,6 +644,8 @@ class DownloadCubit extends Cubit<DownloadState> {
       preset: preset,
       outputPath: outPath,
       createdAt: DateTime.now(),
+      embedMetadata: embedMetadata,
+      embedThumbnail: embedThumbnail,
       embedSubtitles: embedSubtitles,
       burnSubtitles: burnSubtitles,
       subtitleLanguages: subtitleLanguages ?? 'es,en',
@@ -639,20 +689,26 @@ class DownloadCubit extends Cubit<DownloadState> {
     String? matchFilters,
   }) {
     final List<DownloadJob> jobsToAdd = [];
-    final playlistFolderName = _sanitizeFileName(playlistMedia.title);
+    final playlistFolderName = outputNamer.sanitizeFileName(
+      playlistMedia.title,
+    );
     final playlistDir = p.join(outputDir, playlistFolderName);
 
     for (int i = 0; i < entries.length; i++) {
       final entry = entries[i];
       final itemIndexStr = (i + 1).toString().padLeft(2, '0');
-      final sanitizedTitle = _sanitizeFileName(entry.title);
-      final ext = audioMultiStreams ? 'mkv' : preset.containerExtension;
-      final fileName = '$itemIndexStr - $sanitizedTitle.$ext';
-      final outPath = _nextAvailableOutputPath(p.join(playlistDir, fileName));
+      final sanitizedTitle = outputNamer.sanitizeFileName(entry.title);
+      final outPath = _buildOutputPath(
+        playlistDir,
+        '$itemIndexStr - $sanitizedTitle',
+        preset,
+        audioMultiStreams: audioMultiStreams,
+        additionalReservedPaths: jobsToAdd.map((job) => job.outputPath),
+      );
 
       jobsToAdd.add(
         DownloadJob(
-          id: '${DateTime.now().millisecondsSinceEpoch}_$i',
+          id: DownloadJobId.create(suffix: 'playlist-$i'),
           url: entry.url ?? playlistMedia.url,
           title: entry.title,
           thumbnailUrl: entry.thumbnail ?? playlistMedia.thumbnail,
@@ -681,9 +737,7 @@ class DownloadCubit extends Cubit<DownloadState> {
       );
     }
 
-    for (final job in jobsToAdd) {
-      queueService.addJob(job);
-    }
+    queueService.addPlaylistJobs(jobsToAdd);
     clearInspectedMedia();
   }
 
@@ -719,10 +773,12 @@ class DownloadCubit extends Cubit<DownloadState> {
       );
     }
 
-    final sanitizedTitle = _sanitizeFileName(playlistMedia.title);
-    final extension = audioMultiStreams ? 'mkv' : preset.containerExtension;
-    final outputPath = _nextAvailableOutputPath(
-      p.join(outputDir, '${sanitizedTitle}_unida.$extension'),
+    final sanitizedTitle = outputNamer.sanitizeFileName(playlistMedia.title);
+    final outputPath = _buildOutputPath(
+      outputDir,
+      '${sanitizedTitle}_unida',
+      preset,
+      audioMultiStreams: audioMultiStreams,
     );
     final duration = selectedEntries
         .map((entry) => entry.durationSeconds ?? 0)
@@ -730,7 +786,7 @@ class DownloadCubit extends Cubit<DownloadState> {
 
     queueService.addJob(
       DownloadJob(
-        id: '${DateTime.now().millisecondsSinceEpoch}_concat',
+        id: DownloadJobId.create(suffix: 'concat'),
         url: playlistMedia.url,
         title: playlistMedia.title,
         thumbnailUrl: playlistMedia.thumbnail,
@@ -781,56 +837,23 @@ class DownloadCubit extends Cubit<DownloadState> {
     queueService.clearCompleted();
   }
 
-  String _sanitizeFileName(String name) {
-    var sanitized = name
-        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'[ .]+$'), '');
-    if (sanitized.isEmpty) sanitized = 'media';
-
-    const reserved = {
-      'CON',
-      'PRN',
-      'AUX',
-      'NUL',
-      'COM1',
-      'COM2',
-      'COM3',
-      'COM4',
-      'COM5',
-      'COM6',
-      'COM7',
-      'COM8',
-      'COM9',
-      'LPT1',
-      'LPT2',
-      'LPT3',
-      'LPT4',
-      'LPT5',
-      'LPT6',
-      'LPT7',
-      'LPT8',
-      'LPT9',
-    };
-    if (reserved.contains(sanitized.toUpperCase())) sanitized = '_$sanitized';
-
-    // Leave room for playlist indexes, suffixes and extensions on Windows.
-    if (sanitized.length > 120) {
-      sanitized = sanitized.substring(0, 120).replaceAll(RegExp(r'[ .]+$'), '');
-    }
-    return sanitized;
-  }
-
-  String _nextAvailableOutputPath(String desiredPath) {
-    if (!File(desiredPath).existsSync()) return desiredPath;
-    final directory = p.dirname(desiredPath);
-    final base = p.basenameWithoutExtension(desiredPath);
-    final extension = p.extension(desiredPath);
-    for (var suffix = 2; ; suffix++) {
-      final candidate = p.join(directory, '$base ($suffix)$extension');
-      if (!File(candidate).existsSync()) return candidate;
-    }
+  String _buildOutputPath(
+    String directory,
+    String baseName,
+    Preset preset, {
+    required bool audioMultiStreams,
+    Iterable<String> additionalReservedPaths = const [],
+  }) {
+    return outputNamer.nextOutputPath(
+      directory: directory,
+      baseName: baseName,
+      preset: preset,
+      audioMultiStreams: audioMultiStreams,
+      reservedPaths: [
+        ...queueService.jobs.map((job) => job.outputPath),
+        ...additionalReservedPaths,
+      ],
+    );
   }
 
   @override

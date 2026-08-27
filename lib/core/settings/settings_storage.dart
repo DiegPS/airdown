@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/app_diagnostics.dart';
+
 class SettingsStorage {
   final String storageDirectoryPath;
   Future<void> _writeChain = Future<void>.value();
@@ -21,7 +23,13 @@ class SettingsStorage {
         if (decoded is Map<String, dynamic>) {
           return decoded;
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'settings.load_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'source': p.basename(path)},
+        );
         // Try the backup before falling back to application defaults.
       }
     }
@@ -51,7 +59,13 @@ class SettingsStorage {
 
     try {
       await temporary.rename(target.path);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'settings.atomic_replace_failed',
+        level: AppDiagnosticLevel.error,
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (await backup.exists() && !await target.exists()) {
         await backup.rename(target.path);
       }

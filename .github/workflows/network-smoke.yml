@@ -1,0 +1,33 @@
+name: AirDown real download (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  network-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      AIRDOWN_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - run: flutter pub get
+      - name: Install real engines, download sample and verify with FFprobe
+        shell: pwsh
+        run: |
+          flutter test test/network/real_download_test.dart --reporter expanded 2>&1 | Tee-Object -FilePath network-smoke.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: network-smoke-log
+          path: network-smoke.log
+          retention-days: 7

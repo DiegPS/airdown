@@ -21,6 +21,12 @@ void main() {
   });
 
   group('DownloadHistoryStorage', () {
+    test('generates collision-resistant job identifiers', () {
+      final ids = List.generate(5000, (_) => DownloadJobId.create()).toSet();
+
+      expect(ids, hasLength(5000));
+    });
+
     test('returns empty list when history.json does not exist', () async {
       final history = await storage.loadHistory();
       expect(history, isEmpty);
@@ -40,6 +46,10 @@ void main() {
           progress: 1.0,
           preset: Preset.videoCompatibility1080p,
           outputPath: 'C:/Downloads/video1.mp4',
+          outputPaths: const [
+            'C:/Downloads/video1.mp4',
+            'C:/Downloads/video1 - Chapters/001 - Intro.mp4',
+          ],
           createdAt: now,
           embedSubtitles: true,
           sponsorblockRemove: true,
@@ -70,6 +80,7 @@ void main() {
       expect(loaded[0].preset, equals(Preset.videoCompatibility1080p));
       expect(loaded[0].embedSubtitles, isTrue);
       expect(loaded[0].sponsorblockRemove, isTrue);
+      expect(loaded[0].outputPaths, hasLength(2));
 
       expect(loaded[1].id, equals('job_2'));
       expect(loaded[1].title, equals('Song 2'));

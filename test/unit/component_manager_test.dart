@@ -85,6 +85,60 @@ void main() {
   });
 
   group('ComponentManager - Atomic Installation & Verification', () {
+    test(
+      'reads the stored version without launching an installed binary',
+      () async {
+        final current = Directory(
+          componentManager.getComponentDirectory(ComponentType.ytDlp),
+        );
+        await current.create(recursive: true);
+        await File(p.join(current.path, 'yt-dlp.exe')).writeAsString('binary');
+        await File(p.join(current.path, 'version.json')).writeAsString(
+          jsonEncode(
+            ComponentInstallationMetadata(
+              binaryVersion: '2026.08.26',
+              sourceReleaseTag: '2026.08.26',
+              releaseChannel: 'stable',
+              installedAt: DateTime(2026, 8, 26),
+            ).toJson(),
+          ),
+        );
+
+        expect(
+          await componentManager.getInstalledVersion(ComponentType.ytDlp),
+          '2026.08.26',
+        );
+        verifyNever(() => mockProcessRunner.run(any(), any()));
+      },
+    );
+
+    test('repairs legacy metadata from the real binary version once', () async {
+      final current = Directory(
+        componentManager.getComponentDirectory(ComponentType.ytDlp),
+      );
+      await current.create(recursive: true);
+      await File(p.join(current.path, 'yt-dlp.exe')).writeAsString('binary');
+      await File(p.join(current.path, 'version.json')).writeAsString(
+        jsonEncode({
+          'version': '2026.08.26',
+          'installedAt': '2026-08-26T03:54:13.520629',
+        }),
+      );
+      when(() => mockProcessRunner.run(any(), const ['--version']))
+          .thenAnswer((_) async => ProcessResult(1234, 0, '2026.08.19', ''));
+
+      expect(
+        await componentManager.getInstalledVersion(ComponentType.ytDlp),
+        '2026.08.19',
+      );
+      final metadata = await componentManager.getInstallationMetadata(
+        ComponentType.ytDlp,
+      );
+      expect(metadata?.binaryVersion, '2026.08.19');
+      expect(metadata?.sourceReleaseTag, '2026.08.19');
+      expect(metadata?.releaseChannel, 'stable');
+    });
+
     test('successfully installs single file component with valid sha256 and test execution', () async {
       final fakeBinaryBytes = utf8.encode('mock_executable_binary_content');
       final expectedSha = sha256.convert(fakeBinaryBytes).toString();

@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:io';
+
+import '../diagnostics/app_diagnostics.dart';
 
 abstract class ProcessRunner {
   Future<ProcessResult> run(
@@ -67,6 +70,7 @@ class SystemProcessRunner implements ProcessRunner {
 class TrackingProcessRunner implements ProcessRunner {
   final ProcessRunner delegate;
   final Map<String, int> _activeExecutables = {};
+  final Map<int, Process> _activeProcesses = {};
 
   TrackingProcessRunner({this.delegate = const SystemProcessRunner()});
 
@@ -94,6 +98,65 @@ class TrackingProcessRunner implements ProcessRunner {
     return _activeExecutables.keys.any((path) => path.startsWith(root));
   }
 
+  void _trackProcess(String executable, Process process) {
+    _started(executable);
+    _activeProcesses[process.pid] = process;
+    process.exitCode.whenComplete(() {
+      _activeProcesses.remove(process.pid);
+      _finished(executable);
+    });
+  }
+
+  Future<void> terminateActiveProcesses({
+    required bool force,
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final processes = _activeProcesses.values.toList(growable: false);
+    await Future.wait(
+      processes.map((process) async {
+        if (Platform.isWindows) {
+          try {
+            final result = await Process.run('taskkill', [
+              '/PID',
+              '${process.pid}',
+              '/T',
+              if (force) '/F',
+            ]).timeout(const Duration(seconds: 1));
+            if (result.exitCode == 0) {
+              await process.exitCode.timeout(timeout);
+              return;
+            }
+          } catch (error, stackTrace) {
+            AppDiagnostics.record(
+              'process.tracked_taskkill_failed',
+              error: error,
+              stackTrace: stackTrace,
+              data: {'pid': process.pid},
+            );
+          }
+        } else {
+          process.kill(force ? ProcessSignal.sigkill : ProcessSignal.sigterm);
+        }
+
+        try {
+          await process.exitCode.timeout(timeout);
+        } on TimeoutException {
+          process.kill(ProcessSignal.sigkill);
+          try {
+            await process.exitCode.timeout(const Duration(seconds: 1));
+          } catch (error, stackTrace) {
+            AppDiagnostics.record(
+              'process.tracked_exit_wait_failed',
+              error: error,
+              stackTrace: stackTrace,
+              data: {'pid': process.pid},
+            );
+          }
+        }
+      }),
+    );
+  }
+
   @override
   Future<ProcessResult> run(
     String executable,
@@ -103,18 +166,48 @@ class TrackingProcessRunner implements ProcessRunner {
     bool includeParentEnvironment = true,
     bool runInShell = false,
   }) async {
-    _started(executable);
+    if (runInShell) {
+      _started(executable);
+      try {
+        return await delegate.run(
+          executable,
+          arguments,
+          workingDirectory: workingDirectory,
+          environment: environment,
+          includeParentEnvironment: includeParentEnvironment,
+          runInShell: true,
+        );
+      } finally {
+        _finished(executable);
+      }
+    }
+
     try {
-      return await delegate.run(
+      final process = await delegate.start(
         executable,
         arguments,
         workingDirectory: workingDirectory,
         environment: environment,
         includeParentEnvironment: includeParentEnvironment,
-        runInShell: runInShell,
+        mode: ProcessStartMode.normal,
       );
-    } finally {
-      _finished(executable);
+      _trackProcess(executable, process);
+      final stdoutFuture = process.stdout
+          .transform(systemEncoding.decoder)
+          .join();
+      final stderrFuture = process.stderr
+          .transform(systemEncoding.decoder)
+          .join();
+      final exitCode = await process.exitCode;
+      return ProcessResult(
+        process.pid,
+        exitCode,
+        await stdoutFuture,
+        await stderrFuture,
+      );
+    } catch (_) {
+      // The process is registered only after a successful start.
+      rethrow;
     }
   }
 
@@ -127,21 +220,15 @@ class TrackingProcessRunner implements ProcessRunner {
     bool includeParentEnvironment = true,
     ProcessStartMode mode = ProcessStartMode.normal,
   }) async {
-    _started(executable);
-    try {
-      final process = await delegate.start(
-        executable,
-        arguments,
-        workingDirectory: workingDirectory,
-        environment: environment,
-        includeParentEnvironment: includeParentEnvironment,
-        mode: mode,
-      );
-      process.exitCode.whenComplete(() => _finished(executable));
-      return process;
-    } catch (_) {
-      _finished(executable);
-      rethrow;
-    }
+    final process = await delegate.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      mode: mode,
+    );
+    _trackProcess(executable, process);
+    return process;
   }
 }

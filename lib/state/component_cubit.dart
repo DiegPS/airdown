@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/components/component_downloader.dart';
 import '../core/components/component_manager.dart';
 import '../core/components/component_models.dart';
 import '../core/components/hardware_capability_detector.dart';
+import '../core/diagnostics/app_diagnostics.dart';
 
 class ComponentState extends Equatable {
   final Map<ComponentType, ComponentInfo> components;
@@ -13,7 +19,9 @@ class ComponentState extends Equatable {
   final double downloadProgress; // 0.0 to 1.0
   final ComponentType? downloadingType;
   final String? error;
+  final String? errorCode;
   final bool isCheckingUpdates;
+  final bool isDetectingHardware;
 
   const ComponentState({
     required this.components,
@@ -22,8 +30,16 @@ class ComponentState extends Equatable {
     this.downloadProgress = 0.0,
     this.downloadingType,
     this.error,
+    this.errorCode,
     this.isCheckingUpdates = false,
+    this.isDetectingHardware = false,
   });
+
+  bool get hasActiveOperation =>
+      isLoading ||
+      isCheckingUpdates ||
+      isDetectingHardware ||
+      downloadingType != null;
 
   factory ComponentState.initial() {
     return const ComponentState(
@@ -57,20 +73,27 @@ class ComponentState extends Equatable {
     double? downloadProgress,
     ComponentType? downloadingType,
     String? error,
+    String? errorCode,
     bool? isCheckingUpdates,
+    bool? isDetectingHardware,
     bool clearError = false,
     bool clearDownloadingType = false,
+    bool clearHardwareCapabilities = false,
   }) {
     return ComponentState(
       components: components ?? this.components,
-      hardwareCapabilities: hardwareCapabilities ?? this.hardwareCapabilities,
+      hardwareCapabilities: clearHardwareCapabilities
+          ? null
+          : (hardwareCapabilities ?? this.hardwareCapabilities),
       isLoading: isLoading ?? this.isLoading,
       downloadProgress: downloadProgress ?? this.downloadProgress,
       downloadingType: clearDownloadingType
           ? null
           : (downloadingType ?? this.downloadingType),
       error: clearError ? null : (error ?? this.error),
+      errorCode: clearError ? null : (errorCode ?? this.errorCode),
       isCheckingUpdates: isCheckingUpdates ?? this.isCheckingUpdates,
+      isDetectingHardware: isDetectingHardware ?? this.isDetectingHardware,
     );
   }
 
@@ -82,7 +105,9 @@ class ComponentState extends Equatable {
     downloadProgress,
     downloadingType,
     error,
+    errorCode,
     isCheckingUpdates,
+    isDetectingHardware,
   ];
 }
 
@@ -90,6 +115,21 @@ class ComponentCubit extends Cubit<ComponentState> {
   final ComponentManager componentManager;
   final ComponentDownloader? componentDownloader;
   final HardwareCapabilityDetector hardwareCapabilityDetector;
+  Future<void>? _hardwareDetectionFuture;
+
+  File? _dataFile(String name) {
+    try {
+      return File(p.join(componentManager.basePath, name));
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.data_path_unavailable',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'file': name},
+      );
+      return null;
+    }
+  }
 
   ComponentCubit({
     required this.componentManager,
@@ -104,8 +144,8 @@ class ComponentCubit extends Cubit<ComponentState> {
 
   Future<void> initialize({bool checkUpdates = true}) async {
     await loadComponents();
-    if (checkUpdates && !isClosed) {
-      await checkForUpdates(silent: true);
+    if (checkUpdates && !isClosed && await _automaticUpdateCheckIsDue()) {
+      await checkForUpdates(silent: true, recordCheck: true);
     }
   }
 
@@ -116,12 +156,19 @@ class ComponentCubit extends Cubit<ComponentState> {
 
     try {
       await componentManager.recoverInterruptedInstallations();
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.recovery_scan_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // Loading must remain available even if recovery cannot inspect a slot.
     }
 
     final updated = Map<ComponentType, ComponentInfo>.from(state.components);
     HardwareCapabilities? caps;
+    String? ffmpegIdentity;
+    String? ffmpegPath;
 
     for (final type in ComponentType.values) {
       final isInstalled = await componentManager.isComponentInstalled(type);
@@ -136,7 +183,14 @@ class ComponentCubit extends Cubit<ComponentState> {
       try {
         metadata = await componentManager.getInstallationMetadata(type);
         rollbackAvailable = await componentManager.hasPreviousVersion(type);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'components.metadata_read_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'component': type.name},
+        );
+      }
       final clearUpdate = clearUpdateStateFor.contains(type);
       final installedIdentity = metadata?.sourceReleaseTag ?? version;
       final refreshedUpdateAvailable =
@@ -144,8 +198,11 @@ class ComponentCubit extends Cubit<ComponentState> {
               isInstalled &&
               current.latestVersion != null &&
               installedIdentity != null
-          ? _normalizeReleaseTag(type, installedIdentity) !=
-                _normalizeReleaseTag(type, current.latestVersion!)
+          ? _isNewerOfficialRelease(
+              type,
+              current.latestVersion!,
+              installedIdentity,
+            )
           : (clearUpdate ? false : current.updateAvailable);
       updated[type] = current.copyWith(
         status: isInstalled
@@ -166,19 +223,110 @@ class ComponentCubit extends Cubit<ComponentState> {
       );
 
       if (type == ComponentType.ffmpeg && isInstalled && path != null) {
-        try {
-          caps = await hardwareCapabilityDetector.detectCapabilities(path);
-        } catch (_) {}
+        ffmpegIdentity = metadata?.sourceReleaseTag ?? version;
+        ffmpegPath = path;
       }
+    }
+
+    if (ffmpegIdentity != null) {
+      caps = await _loadCachedHardwareCapabilities(ffmpegIdentity);
     }
 
     emit(
       state.copyWith(
         components: updated,
         hardwareCapabilities: caps,
+        clearHardwareCapabilities: caps == null,
         isLoading: false,
+        isDetectingHardware: false,
       ),
     );
+    if (ffmpegPath != null && ffmpegIdentity != null && caps == null) {
+      unawaited(_detectAndCacheHardware(ffmpegPath, ffmpegIdentity));
+    }
+  }
+
+  Future<HardwareCapabilities?> _loadCachedHardwareCapabilities(
+    String ffmpegIdentity,
+  ) async {
+    final cacheFile = _dataFile('hardware_capabilities.json');
+    if (cacheFile == null || !await cacheFile.exists()) return null;
+    try {
+      final decoded = jsonDecode(await cacheFile.readAsString());
+      if (decoded is! Map<String, dynamic> ||
+          decoded['ffmpegIdentity'] != ffmpegIdentity ||
+          decoded['capabilities'] is! Map<String, dynamic>) {
+        return null;
+      }
+      return HardwareCapabilities.fromJson(
+        decoded['capabilities'] as Map<String, dynamic>,
+      );
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'hardware.cache_read_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _detectAndCacheHardware(
+    String ffmpegPath,
+    String ffmpegIdentity,
+  ) {
+    return _hardwareDetectionFuture ??= () async {
+      if (!isClosed) emit(state.copyWith(isDetectingHardware: true));
+      try {
+        final capabilities = await hardwareCapabilityDetector
+            .detectCapabilities(ffmpegPath);
+        final cacheFile = _dataFile('hardware_capabilities.json');
+        if (cacheFile != null) {
+          await cacheFile.parent.create(recursive: true);
+          await cacheFile.writeAsString(
+            jsonEncode({
+              'ffmpegIdentity': ffmpegIdentity,
+              'capabilities': capabilities.toJson(),
+            }),
+            flush: true,
+          );
+        }
+        if (!isClosed) {
+          emit(
+            state.copyWith(
+              hardwareCapabilities: capabilities,
+              isDetectingHardware: false,
+            ),
+          );
+        }
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'hardware.detection_failed',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'ffmpegIdentity': ffmpegIdentity},
+        );
+        if (!isClosed) emit(state.copyWith(isDetectingHardware: false));
+      } finally {
+        _hardwareDetectionFuture = null;
+      }
+    }();
+  }
+
+  Future<bool> _automaticUpdateCheckIsDue() async {
+    final updateCheckFile = _dataFile('last_update_check.txt');
+    if (updateCheckFile == null || !await updateCheckFile.exists()) return true;
+    try {
+      final lastCheck = DateTime.parse(await updateCheckFile.readAsString());
+      return DateTime.now().difference(lastCheck) >= const Duration(hours: 24);
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.update_timestamp_read_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return true;
+    }
   }
 
   Future<bool> installComponent(
@@ -205,12 +353,16 @@ class ComponentCubit extends Cubit<ComponentState> {
       }
       await loadComponents(clearUpdateStateFor: {type});
       return await componentManager.isComponentInstalled(type);
-    } catch (e) {
+    } catch (e, stackTrace) {
+      AppDiagnostics.record(
+        'components.install_failed',
+        level: AppDiagnosticLevel.error,
+        error: e,
+        stackTrace: stackTrace,
+        data: {'component': type.name},
+      );
       emit(
-        state.copyWith(
-          error: 'Error al instalar ${type.name}: $e',
-          clearDownloadingType: true,
-        ),
+        state.copyWith(errorCode: 'installFailed', clearDownloadingType: true),
       );
       return false;
     } finally {
@@ -218,7 +370,10 @@ class ComponentCubit extends Cubit<ComponentState> {
     }
   }
 
-  Future<void> checkForUpdates({bool silent = false}) async {
+  Future<void> checkForUpdates({
+    bool silent = false,
+    bool recordCheck = true,
+  }) async {
     emit(state.copyWith(isCheckingUpdates: true, clearError: true));
     final updated = Map<ComponentType, ComponentInfo>.from(state.components);
     final failures = <String>[];
@@ -228,15 +383,21 @@ class ComponentCubit extends Cubit<ComponentState> {
           final latest = await componentDownloader!.fetchLatestVersion(type);
           final current = updated[type]!;
           final installedIdentity = current.sourceReleaseTag ?? current.version;
-          final sameRelease =
+          final updateAvailable =
+              current.isInstalled &&
               installedIdentity != null &&
-              _normalizeReleaseTag(type, installedIdentity) ==
-                  _normalizeReleaseTag(type, latest);
+              _isNewerOfficialRelease(type, latest, installedIdentity);
           updated[type] = current.copyWith(
             latestVersion: latest,
-            updateAvailable: current.isInstalled && !sameRelease,
+            updateAvailable: updateAvailable,
           );
-        } catch (error) {
+        } catch (error, stackTrace) {
+          AppDiagnostics.record(
+            'components.update_check_failed',
+            error: error,
+            stackTrace: stackTrace,
+            data: {'component': type.name},
+          );
           failures.add('${type.name}: $error');
         }
       }),
@@ -245,12 +406,28 @@ class ComponentCubit extends Cubit<ComponentState> {
       state.copyWith(
         components: updated,
         isCheckingUpdates: false,
-        error: failures.isEmpty || silent
-            ? null
-            : 'Algunas versiones no se pudieron consultar: ${failures.join(' | ')}',
+        errorCode: failures.isEmpty || silent ? null : 'updateFailed',
         clearError: failures.isEmpty || silent,
       ),
     );
+    if (recordCheck) {
+      try {
+        final updateCheckFile = _dataFile('last_update_check.txt');
+        if (updateCheckFile != null) {
+          await updateCheckFile.parent.create(recursive: true);
+          await updateCheckFile.writeAsString(
+            DateTime.now().toIso8601String(),
+            flush: true,
+          );
+        }
+      } catch (error, stackTrace) {
+        AppDiagnostics.record(
+          'components.update_timestamp_write_failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
   }
 
   String _normalizeReleaseTag(ComponentType type, String value) {
@@ -261,18 +438,83 @@ class ComponentCubit extends Cubit<ComponentState> {
         .toLowerCase();
   }
 
+  bool _isNewerOfficialRelease(
+    ComponentType type,
+    String latest,
+    String installed,
+  ) {
+    final normalizedLatest = _normalizeReleaseTag(type, latest);
+    final normalizedInstalled = _normalizeReleaseTag(type, installed);
+    if (normalizedLatest == normalizedInstalled) return false;
+
+    // yt-dlp and Deno use ordered numeric release tags. Comparing the parts
+    // prevents an older stable release from being presented as an upgrade
+    // when a nightly build or stale legacy metadata has a later date/version.
+    if (type == ComponentType.ytDlp || type == ComponentType.deno) {
+      final latestParts = _numericVersionParts(normalizedLatest);
+      final installedParts = _numericVersionParts(normalizedInstalled);
+      if (latestParts != null && installedParts != null) {
+        final length = latestParts.length > installedParts.length
+            ? latestParts.length
+            : installedParts.length;
+        for (var index = 0; index < length; index++) {
+          final latestPart = index < latestParts.length
+              ? latestParts[index]
+              : 0;
+          final installedPart = index < installedParts.length
+              ? installedParts[index]
+              : 0;
+          if (latestPart != installedPart) return latestPart > installedPart;
+        }
+        return false;
+      }
+    }
+
+    // FFmpeg may intentionally migrate once from a legacy auto-build to the
+    // stable release, whose tag is not comparable to an N-build identifier.
+    return true;
+  }
+
+  List<int>? _numericVersionParts(String value) {
+    if (!RegExp(r'^\d+(?:\.\d+)+$').hasMatch(value)) return null;
+    return value.split('.').map(int.parse).toList(growable: false);
+  }
+
   Future<bool> restorePrevious(ComponentType type) async {
     emit(state.copyWith(downloadingType: type, clearError: true));
     try {
       final restored = await componentManager.restorePrevious(type);
       await loadComponents();
       return restored;
-    } catch (error) {
-      emit(state.copyWith(error: 'No se pudo restaurar ${type.name}: $error'));
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.rollback_failed',
+        level: AppDiagnosticLevel.error,
+        error: error,
+        stackTrace: stackTrace,
+        data: {'component': type.name},
+      );
+      emit(state.copyWith(errorCode: 'rollbackFailed'));
       return false;
     } finally {
       emit(state.copyWith(clearDownloadingType: true));
     }
+  }
+
+  Future<void> prepareForShutdown({
+    required bool graceful,
+    Duration gracefulTimeout = const Duration(seconds: 5),
+  }) async {
+    if (graceful && state.hasActiveOperation) {
+      try {
+        await stream
+            .firstWhere((next) => !next.hasActiveOperation)
+            .timeout(gracefulTimeout);
+      } on TimeoutException {
+        // Component installations are transactional and recover on next launch.
+      }
+    }
+    componentDownloader?.close();
   }
 
   @override

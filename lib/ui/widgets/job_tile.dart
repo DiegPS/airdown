@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/downloader/download_job.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -112,7 +111,8 @@ class JobTile extends StatelessWidget {
                       job.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).textPrimary,
@@ -128,7 +128,8 @@ class JobTile extends StatelessWidget {
                               job.channel!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 12,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
@@ -154,7 +155,8 @@ class JobTile extends StatelessWidget {
                           ),
                           child: Text(
                             l10n.presetLabel(job.preset),
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: AirDownTheme.of(context).accentTeal,
@@ -204,7 +206,8 @@ class JobTile extends StatelessWidget {
                         DownloadStatus.paused => l10n.statusPaused,
                         DownloadStatus.canceled => l10n.statusCanceled,
                       },
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: statusColor,
@@ -253,6 +256,50 @@ class JobTile extends StatelessWidget {
           ),
 
           const SizedBox(height: 10),
+
+          if (job.status == DownloadStatus.completed &&
+              job.outputPaths.length > 1) ...[
+            Row(
+              children: [
+                Icon(
+                  Icons.folder_copy_outlined,
+                  size: 14,
+                  color: AirDownTheme.of(context).accentTeal,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  l10n.producedFileCount(job.outputPaths.length),
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AirDownTheme.of(context).textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    job.outputPaths
+                        .skip(1)
+                        .map((path) {
+                          final normalized = path.replaceAll('\\\\', '/');
+                          return normalized.split('/').last;
+                        })
+                        .take(3)
+                        .join('  •  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AirDownTheme.monoStyle(
+                      context,
+                      fontSize: 10,
+                      color: AirDownTheme.of(context).textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
 
           // Bottom Telemetry (JetBrains Mono) & Control Buttons
           Row(
@@ -423,8 +470,11 @@ class JobTile extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.errorLabel(job.error!),
-                      style: GoogleFonts.plusJakartaSans(
+                      l10n.errorLabel(
+                        l10n.downloadFailure(job.errorCode, job.error!),
+                      ),
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         color: AirDownTheme.of(context).accentError,
                         fontWeight: FontWeight.w500,

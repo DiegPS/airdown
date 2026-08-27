@@ -20,11 +20,26 @@ void main() {
       final ex2 = errorInterpreter.interpret(stderrSig, exitCode: 1);
       expect(ex2, isA<OutdatedExtractorException>());
 
-      const stderrPlayer =
-          'ERROR: [youtube] Unable to extract player response: JSON parse error';
-      final ex3 = errorInterpreter.interpret(stderrPlayer, exitCode: 1);
+      const stderrChallenge =
+          'ERROR: [youtube] JavaScript challenge failed while solving player signature';
+      final ex3 = errorInterpreter.interpret(stderrChallenge, exitCode: 1);
       expect(ex3, isA<OutdatedExtractorException>());
     });
+
+    test(
+      'does not treat generic extraction failures as an outdated engine',
+      () {
+        final playerResponse = errorInterpreter.interpret(
+          'ERROR: Unable to extract player response: malformed data',
+        );
+        final genericExtractor = errorInterpreter.interpret(
+          'ERROR: Unable to extract uploader id',
+        );
+
+        expect(playerResponse, isA<UnknownDownloadException>());
+        expect(genericExtractor, isA<UnknownDownloadException>());
+      },
+    );
 
     test('detects PrivateVideoException', () {
       const stderr =

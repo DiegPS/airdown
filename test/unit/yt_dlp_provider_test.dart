@@ -150,6 +150,12 @@ void main() {
       );
       await Future.delayed(const Duration(milliseconds: 10));
       stdoutController.add(utf8.encode('10000000/10000000|1048576|0|100.0%\n'));
+      stdoutController.add(
+        utf8.encode(
+          '__AIRDOWN_FILE__C:/Downloads/video.mp4\n'
+          '[SplitChapters] Chapter 001; Destination: C:/Downloads/video - Chapters/001 - Intro.mp4\n',
+        ),
+      );
       await Future.delayed(const Duration(milliseconds: 10));
 
       await stdoutController.close();
@@ -177,6 +183,12 @@ void main() {
       final lastJob = emittedJobs.last;
       expect(lastJob.status, equals(DownloadStatus.completed));
       expect(lastJob.progress, equals(1.0));
+      expect(lastJob.outputPath, 'C:/Downloads/video.mp4');
+      expect(lastJob.outputPaths, contains('C:/Downloads/video.mp4'));
+      expect(
+        lastJob.outputPaths,
+        contains('C:/Downloads/video - Chapters/001 - Intro.mp4'),
+      );
     });
 
     test('marks archive duplicates as skipped instead of completed', () async {

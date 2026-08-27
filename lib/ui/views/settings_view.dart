@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/components/component_models.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../../l10n/localization_extensions.dart';
 import '../../state/component_cubit.dart';
 import '../../state/settings_cubit.dart';
 import '../theme.dart';
@@ -41,7 +41,8 @@ class SettingsView extends StatelessWidget {
                 // Header
                 Text(
                   l10n.settingsTitle,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
                     color: AirDownTheme.of(context).textPrimary,
@@ -51,17 +52,45 @@ class SettingsView extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   l10n.settingsDescription,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 12,
                     color: AirDownTheme.of(context).textSecondary,
                   ),
                 ),
 
+                if (componentState.errorCode != null ||
+                    componentState.error != null) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AirDownTheme.of(context).accentError.withAlpha(15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AirDownTheme.of(context).accentError
+                            .withAlpha(70),
+                      ),
+                    ),
+                    child: Text(
+                      l10n.componentFailure(componentState.errorCode),
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AirDownTheme.of(context).accentError,
+                      ),
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 24),
 
                 Text(
                   l10n.appearanceAndLanguage,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AirDownTheme.of(context).textPrimary,
@@ -70,7 +99,8 @@ class SettingsView extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   l10n.appearanceAndLanguageDescription,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 12,
                     color: AirDownTheme.of(context).textMuted,
                   ),
@@ -166,7 +196,8 @@ class SettingsView extends StatelessWidget {
                         children: [
                           Text(
                             l10n.capabilityPackages,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AirDownTheme.of(context).textPrimary,
@@ -175,7 +206,8 @@ class SettingsView extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             l10n.atomicInstallDescription,
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               color: AirDownTheme.of(context).textMuted,
                             ),
@@ -187,7 +219,8 @@ class SettingsView extends StatelessWidget {
                     OutlinedButton.icon(
                       icon:
                           componentState.isLoading ||
-                              componentState.isCheckingUpdates
+                              componentState.isCheckingUpdates ||
+                              componentState.isDetectingHardware
                           ? SizedBox(
                               width: 13,
                               height: 13,
@@ -200,7 +233,8 @@ class SettingsView extends StatelessWidget {
                       label: Text(l10n.checkUpdates),
                       onPressed:
                           componentState.isLoading ||
-                              componentState.isCheckingUpdates
+                              componentState.isCheckingUpdates ||
+                              componentState.isDetectingHardware
                           ? null
                           : componentCubit.checkForUpdates,
                     ),
@@ -288,7 +322,8 @@ class SettingsView extends StatelessWidget {
                                 children: [
                                   Text(
                                     l10n.hardwareAcceleration,
-                                    style: GoogleFonts.plusJakartaSans(
+                                    style: TextStyle(
+                                      fontFamily: 'Plus Jakarta Sans',
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                       color: AirDownTheme.of(context)
@@ -351,7 +386,8 @@ class SettingsView extends StatelessWidget {
                                         .hasGpuAcceleration
                                     ? '${componentState.hardwareCapabilities!.gpuModelName != null ? '${componentState.hardwareCapabilities!.gpuModelName} • ' : ''}${l10n.activeEncoders([if (componentState.hardwareCapabilities!.nvencH264) 'NVENC H.264', if (componentState.hardwareCapabilities!.nvencHevc) 'NVENC HEVC', if (componentState.hardwareCapabilities!.nvencAv1) 'NVENC AV1', if (componentState.hardwareCapabilities!.qsvH264) 'Intel QSV', if (componentState.hardwareCapabilities!.amfH264) 'AMD AMF'].join(', '))}'
                                     : l10n.gpuCpuFallback,
-                                style: GoogleFonts.plusJakartaSans(
+                                style: TextStyle(
+                                  fontFamily: 'Plus Jakarta Sans',
                                   fontSize: 11,
                                   color: AirDownTheme.of(context).textSecondary,
                                 ),
@@ -382,7 +418,8 @@ class SettingsView extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       l10n.powerTools,
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AirDownTheme.of(context).textPrimary,
@@ -426,7 +463,8 @@ class SettingsView extends StatelessWidget {
                           children: [
                             Text(
                               l10n.browserSessionTitle,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 color: AirDownTheme.of(context).textPrimary,
@@ -435,7 +473,8 @@ class SettingsView extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               l10n.browserSessionDescription,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 11,
                                 color: AirDownTheme.of(context).textSecondary,
                               ),
@@ -508,7 +547,8 @@ class SettingsView extends StatelessWidget {
                               children: [
                                 Text(
                                   l10n.sponsorBlockTitle,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: AirDownTheme.of(context).textPrimary,
@@ -517,7 +557,8 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   l10n.sponsorBlockDescription,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 11,
                                     color: AirDownTheme.of(context).textMuted,
                                   ),
@@ -526,12 +567,16 @@ class SettingsView extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Switch(
-                            value: settingsState.autoSponsorBlock,
-                            activeThumbColor: AirDownTheme.of(context)
-                                .accentTeal,
-                            onChanged: (val) =>
-                                settingsCubit.setAutoSponsorBlock(val),
+                          Semantics(
+                            label: l10n.sponsorBlockTitle,
+                            toggled: settingsState.autoSponsorBlock,
+                            child: Switch(
+                              value: settingsState.autoSponsorBlock,
+                              activeThumbColor: AirDownTheme.of(context)
+                                  .accentTeal,
+                              onChanged: (val) =>
+                                  settingsCubit.setAutoSponsorBlock(val),
+                            ),
                           ),
                         ],
                       ),
@@ -548,7 +593,8 @@ class SettingsView extends StatelessWidget {
                               children: [
                                 Text(
                                   l10n.embedSubtitlesTitle,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: AirDownTheme.of(context).textPrimary,
@@ -557,7 +603,8 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   l10n.embedSubtitlesDescription,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 11,
                                     color: AirDownTheme.of(context).textMuted,
                                   ),
@@ -566,12 +613,16 @@ class SettingsView extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Switch(
-                            value: settingsState.autoEmbedSubtitles,
-                            activeThumbColor: AirDownTheme.of(context)
-                                .accentTeal,
-                            onChanged: (val) =>
-                                settingsCubit.setAutoEmbedSubtitles(val),
+                          Semantics(
+                            label: l10n.embedSubtitlesTitle,
+                            toggled: settingsState.autoEmbedSubtitles,
+                            child: Switch(
+                              value: settingsState.autoEmbedSubtitles,
+                              activeThumbColor: AirDownTheme.of(context)
+                                  .accentTeal,
+                              onChanged: (val) =>
+                                  settingsCubit.setAutoEmbedSubtitles(val),
+                            ),
                           ),
                         ],
                       ),
@@ -589,7 +640,8 @@ class SettingsView extends StatelessWidget {
                               children: [
                                 Text(
                                   l10n.rateLimitTitle,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: AirDownTheme.of(context).textPrimary,
@@ -598,7 +650,8 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   l10n.rateLimitDescription,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 11,
                                     color: AirDownTheme.of(context).textMuted,
                                   ),
@@ -652,7 +705,8 @@ class SettingsView extends StatelessWidget {
                               children: [
                                 Text(
                                   l10n.avoidDuplicateDownloads,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: AirDownTheme.of(context).textPrimary,
@@ -661,7 +715,8 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   l10n.downloadArchiveDescription,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 11,
                                     color: AirDownTheme.of(context).textMuted,
                                   ),
@@ -670,12 +725,16 @@ class SettingsView extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Switch(
-                            value: settingsState.enableDownloadArchive,
-                            activeThumbColor: AirDownTheme.of(context)
-                                .accentTeal,
-                            onChanged: (val) =>
-                                settingsCubit.setEnableDownloadArchive(val),
+                          Semantics(
+                            label: l10n.avoidDuplicateDownloads,
+                            toggled: settingsState.enableDownloadArchive,
+                            child: Switch(
+                              value: settingsState.enableDownloadArchive,
+                              activeThumbColor: AirDownTheme.of(context)
+                                  .accentTeal,
+                              onChanged: (val) =>
+                                  settingsCubit.setEnableDownloadArchive(val),
+                            ),
                           ),
                         ],
                       ),
@@ -693,7 +752,8 @@ class SettingsView extends StatelessWidget {
                 // Section: General Settings
                 Text(
                   l10n.generalDownloadPreferences,
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AirDownTheme.of(context).textPrimary,
@@ -735,7 +795,8 @@ class SettingsView extends StatelessWidget {
                           children: [
                             Text(
                               l10n.defaultDestinationFolder,
-                              style: GoogleFonts.plusJakartaSans(
+                              style: TextStyle(
+                                fontFamily: 'Plus Jakarta Sans',
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 color: AirDownTheme.of(context).textPrimary,
@@ -790,7 +851,8 @@ class SettingsView extends StatelessWidget {
                               children: [
                                 Text(
                                   l10n.maxConcurrentDownloads,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: AirDownTheme.of(context).textPrimary,
@@ -799,7 +861,8 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   l10n.maxConcurrentDownloadsDescription,
-                                  style: GoogleFonts.plusJakartaSans(
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
                                     fontSize: 11,
                                     color: AirDownTheme.of(context).textMuted,
                                   ),
@@ -909,7 +972,8 @@ class _AppearanceSettingRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 softWrap: false,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: palette.textPrimary,
@@ -921,7 +985,8 @@ class _AppearanceSettingRow extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.fade,
-                style: GoogleFonts.plusJakartaSans(
+                style: TextStyle(
+                  fontFamily: 'Plus Jakarta Sans',
                   fontSize: 11,
                   color: palette.textMuted,
                 ),
@@ -994,7 +1059,8 @@ class _SettingsDropdown<T> extends StatelessWidget {
             size: 16,
             color: palette.accentTeal,
           ),
-          style: GoogleFonts.plusJakartaSans(
+          style: TextStyle(
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 12,
             fontWeight: FontWeight.w600,
             color: palette.textPrimary,

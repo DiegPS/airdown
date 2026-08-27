@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/downloader/media_info.dart';
 import '../../core/downloader/preset_engine.dart';
@@ -81,7 +80,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                         widget.playlistMedia.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
                           color: AirDownTheme.of(context).textPrimary,
@@ -93,7 +93,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                           widget.playlistMedia.uploader ?? 'Playlist',
                           _entries.length,
                         ),
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 12,
                           color: AirDownTheme.of(context).textSecondary,
                         ),
@@ -126,7 +127,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                       onPressed: () => _toggleAll(true),
                       child: Text(
                         l10n.selectAll,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           color: AirDownTheme.of(context).accentTeal,
                           fontWeight: FontWeight.w700,
                           fontSize: 12,
@@ -138,7 +140,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                       onPressed: () => _toggleAll(false),
                       child: Text(
                         l10n.deselectAll,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           color: AirDownTheme.of(context).textSecondary,
                           fontSize: 12,
                         ),
@@ -172,7 +175,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                       ),
                       dropdownColor: AirDownTheme.of(context).cardDarkElevated,
                       borderRadius: BorderRadius.circular(10),
-                      style: GoogleFonts.plusJakartaSans(
+                      style: TextStyle(
+                        fontFamily: 'Plus Jakarta Sans',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AirDownTheme.of(context).textPrimary,
@@ -182,7 +186,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                           value: p,
                           child: Text(
                             l10n.presetLabel(p),
-                            style: GoogleFonts.plusJakartaSans(
+                            style: TextStyle(
+                              fontFamily: 'Plus Jakarta Sans',
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
                               color: AirDownTheme.of(context).textPrimary,
@@ -208,20 +213,25 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
             // Concat option switch
             Row(
               children: [
-                Checkbox(
-                  value: _concatPlaylist,
-                  activeColor: AirDownTheme.of(context).accentTeal,
-                  checkColor: const Color(0xFF051714),
-                  onChanged: (val) =>
-                      setState(() => _concatPlaylist = val ?? false),
+                Semantics(
+                  label: l10n.concatPlaylistDescription,
+                  toggled: _concatPlaylist,
+                  child: Checkbox(
+                    value: _concatPlaylist,
+                    activeColor: AirDownTheme.of(context).accentTeal,
+                    checkColor: const Color(0xFF051714),
+                    onChanged: (val) =>
+                        setState(() => _concatPlaylist = val ?? false),
+                  ),
                 ),
                 const SizedBox(width: 4),
-                GestureDetector(
+                InkWell(
                   onTap: () =>
                       setState(() => _concatPlaylist = !_concatPlaylist),
                   child: Text(
                     l10n.concatPlaylistDescription,
-                    style: GoogleFonts.plusJakartaSans(
+                    style: TextStyle(
+                      fontFamily: 'Plus Jakarta Sans',
                       fontSize: 12,
                       color: AirDownTheme.of(context).textPrimary,
                     ),
@@ -260,7 +270,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                         '${(index + 1).toString().padLeft(2, '0')}. ${entry.title}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.plusJakartaSans(
+                        style: TextStyle(
+                          fontFamily: 'Plus Jakarta Sans',
                           fontSize: 13,
                           fontWeight: isSelected
                               ? FontWeight.w600
@@ -306,7 +317,8 @@ class _PlaylistDialogState extends State<PlaylistDialog> {
                     _selectedIds.length,
                     _entries.length,
                   ),
-                  style: GoogleFonts.plusJakartaSans(
+                  style: TextStyle(
+                    fontFamily: 'Plus Jakarta Sans',
                     fontSize: 12,
                     color: AirDownTheme.of(context).textSecondary,
                   ),

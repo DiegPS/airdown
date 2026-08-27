@@ -6,6 +6,8 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/app_diagnostics.dart';
+
 import 'component_models.dart';
 import 'process_runner.dart';
 
@@ -396,7 +398,13 @@ class ComponentManager {
               .firstMatch(firstLine)
               ?.group(0) ??
           firstLine;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.live_version_read_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'component': type.name},
+      );
       return null;
     }
   }
@@ -487,7 +495,14 @@ class ComponentManager {
       if (decoded is Map<String, dynamic>) {
         return ComponentInstallationMetadata.fromJson(decoded);
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppDiagnostics.record(
+        'components.metadata_read_failed',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'component': type.name},
+      );
+    }
     return null;
   }
 
@@ -512,8 +527,50 @@ class ComponentManager {
 
   Future<String?> getInstalledVersion(ComponentType type) async {
     if (!await isComponentInstalled(type)) return null;
+    final stored = await getInstallationMetadata(type);
+    final storedVersion = stored?.binaryVersion;
+    final needsLegacyMigration =
+        stored != null &&
+        (stored.sourceReleaseTag == null || stored.releaseChannel == null);
+    if (needsLegacyMigration) {
+      final live = await _detectBinaryVersion(type, getExecutablePath(type));
+      if (live != null && live.isNotEmpty) {
+        final releaseChannel = switch (type) {
+          ComponentType.ytDlp =>
+            live.split('.').length > 3 ? 'nightly' : 'stable',
+          ComponentType.ffmpeg =>
+            live.startsWith('Nightly ') ? 'legacy auto-build' : 'stable',
+          ComponentType.deno => 'stable',
+        };
+        final repaired = ComponentInstallationMetadata(
+          binaryVersion: live,
+          sourceReleaseTag: live,
+          releaseChannel: releaseChannel,
+          assetName: stored.assetName,
+          sha256: stored.sha256,
+          installedAt: stored.installedAt,
+        );
+        try {
+          await File(p.join(getComponentDirectory(type), 'version.json'))
+              .writeAsString(jsonEncode(repaired.toJson()), flush: true);
+        } catch (error, stackTrace) {
+          AppDiagnostics.record(
+            'components.metadata_repair_write_failed',
+            error: error,
+            stackTrace: stackTrace,
+            data: {'component': type.name},
+          );
+          // The live version remains authoritative for this session. A
+          // read-only installation must not prevent AirDown from starting.
+        }
+        return live;
+      }
+    }
+    if (storedVersion != null && storedVersion.isNotEmpty) {
+      return storedVersion;
+    }
     final live = await _detectBinaryVersion(type, getExecutablePath(type));
     if (live != null && live.isNotEmpty) return live;
-    return (await getInstallationMetadata(type))?.binaryVersion;
+    return null;
   }
 }
