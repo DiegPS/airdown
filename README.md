@@ -232,10 +232,10 @@ La prueba descarga el formato original del MP4 directo; no certifica todos los s
 
 - `flutter_bloc` actualizado a 9.1.1 y `bloc` a 9.2.1; dependencias transitivas actualizadas hasta lo permitido por el SDK, sin `dependency_overrides`.
 - `pubspec.lock` conserva las versiones resueltas. `flutter pub outdated` permite comprobar novedades; `material_color_utilities` y `test_api` siguen las versiones fijadas por Flutter.
-- La CI normal ejecuta formato, análisis, pruebas y compilación Release en Windows. Usa Flutter 3.47.0 para coincidir con el SDK validado localmente. Al actualizar Flutter, revisar ambas configuraciones de `.github/workflows/` y repetir las verificaciones.
+- La CI normal ejecuta formato, análisis, pruebas y compilación Release en Windows. Usa Flutter 3.47.1 para coincidir con el SDK validado localmente. Al actualizar Flutter, revisar ambas configuraciones de `.github/workflows/` y repetir las verificaciones.
 
 ### Requisitos Previos
-- **Flutter SDK:** 3.47.0 (versión validada)
+- **Flutter SDK:** 3.47.1 (versión validada, con Dart 3.13.1)
 - **Dart SDK:** $\ge$ 3.13.0 y $<$ 4.0.0
 - **Sistema Operativo:** Windows 10 / 11 (64-bit)
 - **Visual Studio:** Con carga de trabajo "Desarrollo para el escritorio con C++"
